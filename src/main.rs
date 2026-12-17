@@ -8,6 +8,5 @@ mod logic;
 mod mac;
 
 fn main() {
-    // Placeholder until the timer window exists.
-    println!("Sturdy+ is set up and running.");
+    mac::app::run();
 }

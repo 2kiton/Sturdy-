@@ -5,3 +5,8 @@
 //! when a break starts, belong in `logic/`.
 //!
 //! Each file added to this folder must also be listed here.
+
+pub mod app;
+mod clock;
+mod main_menu;
+mod timer_window;

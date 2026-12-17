@@ -113,6 +113,18 @@ impl PomodoroTimer {
         matches!(self.state, State::Running { .. })
     }
 
+    pub fn is_paused(&self) -> bool {
+        matches!(self.state, State::Paused { .. })
+    }
+
+    /// Focus sessions finished in this cycle, and how many are needed for a
+    /// long break. For example, (1, 4) is shown as "1 of 4".
+    pub fn progress(&self) -> (u32, u32) {
+        let goal = self.config.sessions_before_long_break.max(1);
+        // Lowering the setting part-way must not show something like "3 of 2".
+        (self.completed_focus.min(goal), goal)
+    }
+
     /// Time left in the current phase. Stops at zero, never negative.
     pub fn remaining(&self, now: Duration) -> Duration {
         match self.state {
@@ -180,6 +192,8 @@ impl PomodoroTimer {
 
     /// Applies new settings. A phase already under way keeps its old length;
     /// one that hasn't started uses the new length straight away.
+    // TODO: remove this `allow` once saved settings use it.
+    #[allow(dead_code)]
     pub fn set_config(&mut self, config: TimerConfig) {
         self.config = config;
     }
@@ -465,6 +479,28 @@ mod tests {
         timer.skip(now); // Skip the break.
         // Only one session is really finished here, and a long break needs two.
         assert_eq!(finish_phase(&mut timer, &mut now), Phase::ShortBreak);
+    }
+
+    #[test]
+    fn progress_counts_up_to_the_long_break_then_starts_again() {
+        let mut timer = PomodoroTimer::new(test_config());
+        let mut now = secs(0);
+        assert_eq!(timer.progress(), (0, 2));
+        finish_phase(&mut timer, &mut now); // First focus session.
+        assert_eq!(timer.progress(), (1, 2));
+        finish_phase(&mut timer, &mut now); // Short break.
+        finish_phase(&mut timer, &mut now); // Second focus session.
+        assert_eq!(timer.progress(), (2, 2));
+
+        // Lowering the setting to 1 must not show "2 of 1".
+        timer.set_config(TimerConfig {
+            sessions_before_long_break: 1,
+            ..test_config()
+        });
+        assert_eq!(timer.progress(), (1, 1));
+
+        finish_phase(&mut timer, &mut now); // Long break.
+        assert_eq!(timer.progress(), (0, 1));
     }
 
     #[test]

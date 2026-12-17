@@ -4,19 +4,25 @@ A lightweight pomodoro timer for macOS with a desktop pet that gets hostile
 when you open distracting apps. Written in Rust, with no login, no backend and
 no network access.
 
-**Status:** early development. There is nothing to see on screen yet;
-the roadmap below shows what is finished.
+**Status:** early development. The timer window works; the pet
+doesn't exist yet. The roadmap below shows what is finished.
 
 ## Running it
 
-You need [Rust](https://rustup.rs) and Apple's command line tools
-(`xcode-select --install`).
+You need macOS 14 or later, [Rust](https://rustup.rs) and Apple's command line
+tools (`xcode-select --install`).
 
 ```bash
 cargo run              # build and start the app
 cargo test             # run the tests
 cargo clippy           # check for common mistakes
 cargo build --release  # build the small, optimised version
+```
+
+To test without waiting 25 minutes, make every phase 10 seconds long:
+
+```bash
+STURDY_FAST=1 cargo run
 ```
 
 ## Project layout
@@ -32,7 +38,7 @@ src/
 
 - [x] Project setup
 - [x] Timer logic
-- [ ] Timer window
+- [x] Timer window
 - [ ] Menu bar countdown
 - [ ] Saved settings
 - [ ] Pet logic

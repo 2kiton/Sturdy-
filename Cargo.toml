@@ -10,7 +10,14 @@ description = "A lightweight pomodoro timer with a hostile desktop pet"
 publish = false # Stops this from being uploaded to crates.io by accident.
 
 # Libraries are added here in the section that first needs them.
+#
+# The `objc2` libraries let Rust use Apple's own building blocks directly, so
+# the app needs no web browser inside it (unlike Electron).
 [dependencies]
+objc2 = "0.6"            # Talks to Objective-C, the language behind macOS apps.
+objc2-foundation = "0.3" # Apple's basics: text, lists, repeating timers.
+objc2-app-kit = "0.3"    # Apple's UI toolkit: windows, buttons, menus.
+libc = "0.2"             # Reads a system clock that keeps going during sleep.
 
 # Settings for `cargo build --release`, the version people actually run.
 # They make the build slower, but the app smaller and leaner.
