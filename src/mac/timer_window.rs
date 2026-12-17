@@ -16,6 +16,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString, ns_string};
 
 use crate::logic::timer::{Phase, PomodoroTimer, format_countdown};
+use crate::mac::labels;
 
 // Sizes are in points, macOS's unit of length (1 point = 2 pixels on Retina).
 const WINDOW_WIDTH: f64 = 280.0;
@@ -135,12 +136,12 @@ impl TimerWindow {
 
     /// Updates all the text to match the timer.
     pub fn update(&self, timer: &PomodoroTimer, now: Duration) {
-        let (phase_name, phase_color) = match timer.phase() {
-            Phase::Focus => ("Focus", NSColor::systemRedColor()),
-            Phase::ShortBreak => ("Short break", NSColor::systemBlueColor()),
-            Phase::LongBreak => ("Long break", NSColor::systemPurpleColor()),
+        let phase_color = match timer.phase() {
+            Phase::Focus => NSColor::systemRedColor(),
+            Phase::ShortBreak => NSColor::systemBlueColor(),
+            Phase::LongBreak => NSColor::systemPurpleColor(),
         };
-        set_text(&self.phase_label, phase_name);
+        set_text(&self.phase_label, labels::phase_name(timer.phase()));
         self.phase_label.setTextColor(Some(&phase_color));
 
         set_text(
@@ -148,20 +149,10 @@ impl TimerWindow {
             &format_countdown(timer.remaining(now)),
         );
 
-        let (done, goal) = timer.progress();
-        set_text(
-            &self.progress_label,
-            &format!("{done} of {goal} focus sessions done"),
-        );
+        set_text(&self.progress_label, &labels::progress_text(timer));
 
-        let start_title = if timer.is_running() {
-            "Pause"
-        } else if timer.is_paused() {
-            "Resume"
-        } else {
-            "Start"
-        };
-        self.start_button.setTitle(&NSString::from_str(start_title));
+        self.start_button
+            .setTitle(&NSString::from_str(labels::start_button_text(timer)));
     }
 }
 

@@ -4,8 +4,8 @@ A lightweight pomodoro timer for macOS with a desktop pet that gets hostile
 when you open distracting apps. Written in Rust, with no login, no backend and
 no network access.
 
-**Status:** early development. The timer window works; the pet
-doesn't exist yet. The roadmap below shows what is finished.
+**Status:** early development. The timer works, in a window and in
+the menu bar; the pet doesn't exist yet. The roadmap below shows what is finished.
 
 ## Running it
 
@@ -39,7 +39,7 @@ src/
 - [x] Project setup
 - [x] Timer logic
 - [x] Timer window
-- [ ] Menu bar countdown
+- [x] Menu bar countdown
 - [ ] Saved settings
 - [ ] Pet logic
 - [ ] Pet on screen

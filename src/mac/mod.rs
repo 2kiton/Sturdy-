@@ -8,5 +8,9 @@
 
 pub mod app;
 mod clock;
+mod labels;
 mod main_menu;
+mod menu_bar;
+mod sound;
+mod ticker;
 mod timer_window;

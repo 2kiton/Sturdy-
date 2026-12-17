@@ -1,0 +1,31 @@
+//! Wording shown in more than one place.
+//!
+//! The timer window and the menu bar both use these, so they always match.
+
+use crate::logic::timer::{Phase, PomodoroTimer};
+
+/// The name of a phase.
+pub fn phase_name(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Focus => "Focus",
+        Phase::ShortBreak => "Short break",
+        Phase::LongBreak => "Long break",
+    }
+}
+
+/// What the main button should say, depending on what clicking it would do.
+pub fn start_button_text(timer: &PomodoroTimer) -> &'static str {
+    if timer.is_running() {
+        "Pause"
+    } else if timer.is_paused() {
+        "Resume"
+    } else {
+        "Start"
+    }
+}
+
+/// Progress towards the long break, such as "1 of 4 focus sessions done".
+pub fn progress_text(timer: &PomodoroTimer) -> String {
+    let (done, goal) = timer.progress();
+    format!("{done} of {goal} focus sessions done")
+}

@@ -3,7 +3,8 @@
 //! macOS doesn't provide these automatically. Without them, standard
 //! shortcuts such as Cmd+Q (quit) and Cmd+W (close window) do nothing.
 //!
-//! This is not the countdown on the right of the menu bar; that comes later.
+//! This is not the countdown on the right of the menu bar; that is in
+//! `menu_bar.rs`.
 
 use objc2::rc::Retained;
 use objc2::runtime::Sel;

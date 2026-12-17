@@ -1,8 +1,9 @@
-//! Starts the macOS app and connects the timer logic to the window.
+//! Starts the macOS app and connects the timer logic to what's on screen.
 //!
 //! How a click travels through the app:
-//!   button in `timer_window.rs` -> `AppDelegate` here -> `logic/timer.rs`
-//!   -> `refresh`, which updates the window to match.
+//!   button in `timer_window.rs`, or menu item in `menu_bar.rs`
+//!   -> `AppDelegate` here -> `logic/timer.rs`
+//!   -> `refresh`, which updates the window and menu bar to match.
 
 use std::cell::{OnceCell, RefCell};
 use std::time::Duration;
@@ -11,17 +12,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
-use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes, NSTimer,
-};
+use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSTimer};
 
 use crate::logic::timer::{PomodoroTimer, TimerConfig};
+use crate::mac::menu_bar::MenuBar;
+use crate::mac::ticker::Ticker;
 use crate::mac::timer_window::TimerWindow;
-use crate::mac::{clock, main_menu};
-
-/// Seconds between screen updates while counting down. Shorter than a second
-/// so the display never visibly skips a number.
-const UPDATE_INTERVAL: f64 = 0.25;
+use crate::mac::{clock, main_menu, sound};
 
 /// Everything the app needs to remember while it runs.
 ///
@@ -29,11 +26,11 @@ const UPDATE_INTERVAL: f64 = 0.25;
 /// wrapped in a `RefCell`, which allows changing them safely.
 pub struct AppState {
     timer: RefCell<PomodoroTimer>,
-    /// Empty until macOS says the app has finished launching.
+    /// These two are empty until macOS says the app has finished launching.
     window: OnceCell<TimerWindow>,
-    /// The repeating update. Only exists while the timer is running, so the
-    /// app does no work at all when it is stopped.
-    updates: RefCell<Option<Retained<NSTimer>>>,
+    menu_bar: OnceCell<MenuBar>,
+    /// The repeating update. Only exists while the timer is running.
+    ticker: RefCell<Option<Ticker>>,
 }
 
 define_class!(
@@ -51,31 +48,37 @@ define_class!(
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
-            self.open_window();
+            self.ivars()
+                .menu_bar
+                .get_or_init(|| MenuBar::new(self, self.mtm()));
+            self.ivars()
+                .window
+                .get_or_init(|| TimerWindow::new(self, self.mtm()));
+            self.refresh(clock::now());
+            self.show_window();
         }
 
         /// Clicking the Dock icon brings the window back after it was closed.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _app: &NSApplication, _has_windows: bool) -> bool {
-            if let Some(window) = self.ivars().window.get() {
-                window.show();
-            }
+            self.show_window();
             false // We handled it, so macOS doesn't need to do anything.
         }
     }
 
-    // Our own events: button clicks and the repeating update.
+    // Our own events: clicks and the repeating update. The names in
+    // `method(...)` are how the window and menu bar refer to them.
     impl AppDelegate {
         #[unsafe(method(startOrPause:))]
         fn start_or_pause(&self, _sender: Option<&AnyObject>) {
             let now = clock::now();
+            // If time ran out since the last screen update, the button still
+            // said "Pause", so pause instead of starting the next phase. (If
+            // the screen updates while the mouse is held down, the click acts
+            // on the new phase. That is rare and harmless.)
+            let just_ended = self.end_phase_if_due(now);
             {
                 let mut timer = self.ivars().timer.borrow_mut();
-                // If time ran out since the last screen update, the button
-                // still said "Pause", so pause instead of starting the next
-                // phase. (If the screen updates while the mouse is held down,
-                // the click acts on the new phase. That is rare and harmless.)
-                let just_ended = timer.tick(now).is_some();
                 if just_ended || timer.is_running() {
                     timer.pause(now);
                 } else {
@@ -95,20 +98,22 @@ define_class!(
         #[unsafe(method(resetPhase:))]
         fn reset_phase(&self, _sender: Option<&AnyObject>) {
             let now = clock::now();
-            {
-                let mut timer = self.ivars().timer.borrow_mut();
-                // Count a session that ran out just before the click.
-                timer.tick(now);
-                timer.reset();
-            }
+            // Count a session that ran out just before the click.
+            self.end_phase_if_due(now);
+            self.ivars().timer.borrow_mut().reset();
             self.refresh(now);
         }
 
-        /// Runs every `UPDATE_INTERVAL` while the timer is running.
+        #[unsafe(method(showTimer:))]
+        fn show_timer(&self, _sender: Option<&AnyObject>) {
+            self.show_window();
+        }
+
+        /// Called by `ticker.rs` four times a second while the timer runs.
         #[unsafe(method(update:))]
         fn update(&self, _timer: &NSTimer) {
             let now = clock::now();
-            self.ivars().timer.borrow_mut().tick(now);
+            self.end_phase_if_due(now);
             self.refresh(now);
         }
     }
@@ -119,55 +124,48 @@ impl AppDelegate {
         let this = Self::alloc(mtm).set_ivars(AppState {
             timer: RefCell::new(PomodoroTimer::new(config)),
             window: OnceCell::new(),
-            updates: RefCell::new(None),
+            menu_bar: OnceCell::new(),
+            ticker: RefCell::new(None),
         });
         // SAFETY: calls NSObject's normal `init`.
         unsafe { msg_send![super(this), init] }
     }
 
-    /// Creates the timer window and shows it.
-    fn open_window(&self) {
-        let window = self
-            .ivars()
-            .window
-            .get_or_init(|| TimerWindow::new(self, self.mtm()));
-        self.refresh(clock::now());
-        window.show();
-        NSApplication::sharedApplication(self.mtm()).activate();
+    /// Brings the timer window to the front, even from another app.
+    fn show_window(&self) {
+        if let Some(window) = self.ivars().window.get() {
+            window.show();
+            NSApplication::sharedApplication(self.mtm()).activate();
+        }
     }
 
-    /// Makes the window match the timer. Call after anything changes.
+    /// Moves to the next phase if time has run out, and plays the sound.
+    /// Returns whether that happened.
+    fn end_phase_if_due(&self, now: Duration) -> bool {
+        let ended = self.ivars().timer.borrow_mut().tick(now);
+        if let Some(ended) = ended {
+            sound::play_phase_end(ended);
+        }
+        ended.is_some()
+    }
+
+    /// Makes everything on screen match the timer. Call after any change.
     fn refresh(&self, now: Duration) {
         let timer = self.ivars().timer.borrow();
         if let Some(window) = self.ivars().window.get() {
             window.update(&timer, now);
         }
-        self.set_updating(timer.is_running());
-    }
+        if let Some(menu_bar) = self.ivars().menu_bar.get() {
+            menu_bar.update(&timer, now, self.mtm());
+        }
 
-    /// Turns the repeating update on or off. Does nothing if already correct.
-    fn set_updating(&self, on: bool) {
-        let mut updates = self.ivars().updates.borrow_mut();
-        if on && updates.is_none() {
+        // Only keep updating while there is a countdown to show.
+        let mut ticker = self.ivars().ticker.borrow_mut();
+        if !timer.is_running() {
+            *ticker = None; // Dropping the ticker stops it.
+        } else if ticker.is_none() {
             // SAFETY: `update:` is defined above and accepts an NSTimer.
-            let repeating = unsafe {
-                NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
-                    UPDATE_INTERVAL,
-                    self,
-                    sel!(update:),
-                    None,
-                    true,
-                )
-            };
-            // "Common modes" keeps the countdown moving while a menu is open
-            // or the window is being dragged.
-            // SAFETY: we are on the main thread, which owns this run loop.
-            unsafe {
-                NSRunLoop::currentRunLoop().addTimer_forMode(&repeating, NSRunLoopCommonModes);
-            }
-            *updates = Some(repeating);
-        } else if !on && let Some(repeating) = updates.take() {
-            repeating.invalidate();
+            *ticker = Some(unsafe { Ticker::start(self, sel!(update:)) });
         }
     }
 }
