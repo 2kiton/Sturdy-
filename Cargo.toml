@@ -19,6 +19,11 @@ objc2-foundation = "0.3" # Apple's basics: text, lists, repeating timers.
 objc2-app-kit = "0.3"    # Apple's UI toolkit: windows, buttons, menus.
 libc = "0.2"             # Reads a system clock that keeps going during sleep.
 
+# Saving settings. `serde` converts Rust data to and from other formats, and
+# `serde_json` teaches it the JSON format.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
 # Settings for `cargo build --release`, the version people actually run.
 # They make the build slower, but the app smaller and leaner.
 [profile.release]

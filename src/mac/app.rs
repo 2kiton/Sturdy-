@@ -14,17 +14,19 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSTimer};
 
+use crate::logic::settings::Settings;
 use crate::logic::timer::{PomodoroTimer, TimerConfig};
 use crate::mac::menu_bar::MenuBar;
 use crate::mac::ticker::Ticker;
 use crate::mac::timer_window::TimerWindow;
-use crate::mac::{clock, main_menu, sound};
+use crate::mac::{clock, files, main_menu, sound};
 
 /// Everything the app needs to remember while it runs.
 ///
 /// macOS only gives us shared access to this, so values that change are
 /// wrapped in a `RefCell`, which allows changing them safely.
 pub struct AppState {
+    settings: Settings,
     timer: RefCell<PomodoroTimer>,
     /// These two are empty until macOS says the app has finished launching.
     window: OnceCell<TimerWindow>,
@@ -120,9 +122,11 @@ define_class!(
 );
 
 impl AppDelegate {
-    fn new(config: TimerConfig, mtm: MainThreadMarker) -> Retained<Self> {
+    fn new(settings: Settings, mtm: MainThreadMarker) -> Retained<Self> {
+        let timer = PomodoroTimer::new(timer_config(&settings));
         let this = Self::alloc(mtm).set_ivars(AppState {
-            timer: RefCell::new(PomodoroTimer::new(config)),
+            settings,
+            timer: RefCell::new(timer),
             window: OnceCell::new(),
             menu_bar: OnceCell::new(),
             ticker: RefCell::new(None),
@@ -139,11 +143,13 @@ impl AppDelegate {
         }
     }
 
-    /// Moves to the next phase if time has run out, and plays the sound.
-    /// Returns whether that happened.
+    /// Moves to the next phase if time has run out, and plays the sound if
+    /// it is turned on. Returns whether the phase ended.
     fn end_phase_if_due(&self, now: Duration) -> bool {
         let ended = self.ivars().timer.borrow_mut().tick(now);
-        if let Some(ended) = ended {
+        if let Some(ended) = ended
+            && self.ivars().settings.sound
+        {
             sound::play_phase_end(ended);
         }
         ended.is_some()
@@ -185,25 +191,31 @@ pub fn run() {
 
     // macOS doesn't keep the delegate alive for us. This variable does, as
     // `app.run()` below doesn't return while the app is open.
-    let delegate = AppDelegate::new(starting_config(), mtm);
+    let delegate = AppDelegate::new(load_settings(), mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     app.run();
 }
 
-/// The timer lengths to start with.
+/// Reads the user's settings from their file.
+fn load_settings() -> Settings {
+    match files::settings_path() {
+        Some(path) => Settings::load_or_create(&path),
+        None => Settings::default(),
+    }
+}
+
+/// The timer's part of the settings.
 ///
 /// For testing, `STURDY_FAST=1 cargo run` makes every phase 10 seconds long.
 /// This only works in development builds, never in the released app.
-fn starting_config() -> TimerConfig {
+fn timer_config(settings: &Settings) -> TimerConfig {
+    let mut config = settings.timer_config();
     if cfg!(debug_assertions) && std::env::var_os("STURDY_FAST").is_some() {
         let ten_seconds = Duration::from_secs(10);
-        return TimerConfig {
-            focus: ten_seconds,
-            short_break: ten_seconds,
-            long_break: ten_seconds,
-            ..TimerConfig::default()
-        };
+        config.focus = ten_seconds;
+        config.short_break = ten_seconds;
+        config.long_break = ten_seconds;
     }
-    TimerConfig::default()
+    config
 }

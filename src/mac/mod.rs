@@ -8,6 +8,7 @@
 
 pub mod app;
 mod clock;
+mod files;
 mod labels;
 mod main_menu;
 mod menu_bar;

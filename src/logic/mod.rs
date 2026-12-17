@@ -5,4 +5,5 @@
 //!
 //! Each file added to this folder must also be listed here.
 
+pub mod settings;
 pub mod timer;

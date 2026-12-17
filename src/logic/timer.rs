@@ -10,11 +10,13 @@
 
 use std::time::Duration;
 
-/// The shortest phase allowed, so a setting of 0 can't end phases instantly.
+// The shortest and longest phase the timer accepts. `settings.rs` already keeps
+// the user's choices sensible; this is a safety net in case it ever doesn't.
+
+/// A length of 0 would end phases instantly.
 const MIN_PHASE_LENGTH: Duration = Duration::from_secs(1);
 
-/// The longest phase allowed (24 hours). An absurdly large number in the
-/// settings file would otherwise overflow the time sums and crash the app.
+/// 24 hours. An absurdly long phase would overflow the time sums and crash.
 const MAX_PHASE_LENGTH: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The three kinds of time block in a pomodoro cycle.
@@ -25,7 +27,8 @@ pub enum Phase {
     LongBreak,
 }
 
-/// The parts of the timer the user can change.
+/// The parts of the timer the user can change. These come from the saved
+/// settings, and the defaults are in `settings.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimerConfig {
     pub focus: Duration,
@@ -35,19 +38,6 @@ pub struct TimerConfig {
     pub sessions_before_long_break: u32,
     /// Whether the next phase starts by itself or waits for Start.
     pub auto_start: bool,
-}
-
-impl Default for TimerConfig {
-    /// The classic pomodoro lengths.
-    fn default() -> Self {
-        Self {
-            focus: Duration::from_secs(25 * 60),
-            short_break: Duration::from_secs(5 * 60),
-            long_break: Duration::from_secs(15 * 60),
-            sessions_before_long_break: 4,
-            auto_start: false,
-        }
-    }
 }
 
 impl TimerConfig {
@@ -192,7 +182,7 @@ impl PomodoroTimer {
 
     /// Applies new settings. A phase already under way keeps its old length;
     /// one that hasn't started uses the new length straight away.
-    // TODO: remove this `allow` once saved settings use it.
+    // TODO: remove this `allow` once the settings window uses it.
     #[allow(dead_code)]
     pub fn set_config(&mut self, config: TimerConfig) {
         self.config = config;
@@ -279,10 +269,10 @@ mod tests {
 
     #[test]
     fn begins_with_a_full_focus_session_waiting_for_start() {
-        let timer = PomodoroTimer::new(TimerConfig::default());
+        let timer = PomodoroTimer::new(test_config());
         assert_eq!(timer.phase(), Phase::Focus);
         assert!(!timer.is_running());
-        assert_eq!(timer.remaining(secs(999)), secs(25 * 60));
+        assert_eq!(timer.remaining(secs(999)), secs(100));
     }
 
     #[test]
@@ -447,16 +437,6 @@ mod tests {
         let mut timer = PomodoroTimer::new(config);
         timer.start(secs(1));
         assert_eq!(timer.remaining(secs(1)), secs(24 * 60 * 60));
-    }
-
-    #[test]
-    fn default_settings_are_the_classic_pomodoro() {
-        let config = TimerConfig::default();
-        assert_eq!(config.focus, secs(25 * 60));
-        assert_eq!(config.short_break, secs(5 * 60));
-        assert_eq!(config.long_break, secs(15 * 60));
-        assert_eq!(config.sessions_before_long_break, 4);
-        assert!(!config.auto_start);
     }
 
     #[test]

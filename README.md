@@ -25,6 +25,21 @@ To test without waiting 25 minutes, make every phase 10 seconds long:
 STURDY_FAST=1 cargo run
 ```
 
+## Settings
+
+Until the settings window exists, you can change settings by editing this file
+and restarting the app. It is created the first time the app runs.
+
+```bash
+open -e ~/Library/Application\ Support/Sturdy+/settings.json
+```
+
+- If the app can't read the file, for example because of a missing comma, it
+  uses the default settings and leaves the file alone.
+- A misspelled setting name is ignored, so that setting keeps its default.
+- Lengths are kept between 1 minute and 24 hours, in whole minutes.
+- Deleting the file resets everything.
+
 ## Project layout
 
 ```
@@ -40,7 +55,7 @@ src/
 - [x] Timer logic
 - [x] Timer window
 - [x] Menu bar countdown
-- [ ] Saved settings
+- [x] Saved settings
 - [ ] Pet logic
 - [ ] Pet on screen
 - [ ] Chasing distracting apps
