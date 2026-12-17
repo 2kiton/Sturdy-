@@ -1,0 +1,7 @@
+//! The macOS side of the app: windows, the menu bar, the pet on screen,
+//! and noticing which app is in front.
+//!
+//! Code here displays things and passes events along. Decisions, such as
+//! when a break starts, belong in `logic/`.
+//!
+//! Each file added to this folder must also be listed here.
