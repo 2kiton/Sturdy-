@@ -24,6 +24,9 @@ libc = "0.2"             # Reads a system clock that keeps going during sleep.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# The pet's random choices: where to walk, how long to wait, what to say.
+fastrand = "2"
+
 # Settings for `cargo build --release`, the version people actually run.
 # They make the build slower, but the app smaller and leaner.
 [profile.release]

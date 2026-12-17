@@ -56,7 +56,7 @@ src/
 - [x] Timer window
 - [x] Menu bar countdown
 - [x] Saved settings
-- [ ] Pet logic
+- [x] Pet logic
 - [ ] Pet on screen
 - [ ] Chasing distracting apps
 - [ ] Settings window
