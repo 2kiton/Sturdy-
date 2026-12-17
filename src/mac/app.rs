@@ -14,12 +14,18 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSTimer};
 
+use crate::logic::lines::Mood;
 use crate::logic::settings::Settings;
-use crate::logic::timer::{PomodoroTimer, TimerConfig};
+use crate::logic::timer::{Phase, PomodoroTimer, TimerConfig};
 use crate::mac::menu_bar::MenuBar;
+use crate::mac::pet_controller::PetController;
 use crate::mac::ticker::Ticker;
 use crate::mac::timer_window::TimerWindow;
 use crate::mac::{clock, files, main_menu, sound};
+
+/// Seconds between updates of the countdown. Shorter than a second so the
+/// display never visibly skips a number.
+const COUNTDOWN_INTERVAL: f64 = 0.25;
 
 /// Everything the app needs to remember while it runs.
 ///
@@ -28,9 +34,10 @@ use crate::mac::{clock, files, main_menu, sound};
 pub struct AppState {
     settings: Settings,
     timer: RefCell<PomodoroTimer>,
-    /// These two are empty until macOS says the app has finished launching.
+    /// These three are empty until macOS says the app has finished launching.
     window: OnceCell<TimerWindow>,
     menu_bar: OnceCell<MenuBar>,
+    pet: OnceCell<Retained<PetController>>,
     /// The repeating update. Only exists while the timer is running.
     ticker: RefCell<Option<Ticker>>,
 }
@@ -56,6 +63,10 @@ define_class!(
             self.ivars()
                 .window
                 .get_or_init(|| TimerWindow::new(self, self.mtm()));
+            self.ivars()
+                .pet
+                .get_or_init(|| PetController::new(self.mtm()))
+                .set_visible(self.ivars().settings.show_pet);
             self.refresh(clock::now());
             self.show_window();
         }
@@ -65,6 +76,14 @@ define_class!(
         fn should_handle_reopen(&self, _app: &NSApplication, _has_windows: bool) -> bool {
             self.show_window();
             false // We handled it, so macOS doesn't need to do anything.
+        }
+
+        /// A display was added, removed or resized.
+        #[unsafe(method(applicationDidChangeScreenParameters:))]
+        fn did_change_screens(&self, _notification: &NSNotification) {
+            if let Some(pet) = self.ivars().pet.get() {
+                pet.screens_changed();
+            }
         }
     }
 
@@ -111,6 +130,15 @@ define_class!(
             self.show_window();
         }
 
+        /// Lets the pet out or puts it away, until the app is restarted.
+        #[unsafe(method(togglePet:))]
+        fn toggle_pet(&self, _sender: Option<&AnyObject>) {
+            if let Some(pet) = self.ivars().pet.get() {
+                pet.set_visible(!pet.is_visible());
+            }
+            self.refresh(clock::now());
+        }
+
         /// Called by `ticker.rs` four times a second while the timer runs.
         #[unsafe(method(update:))]
         fn update(&self, _timer: &NSTimer) {
@@ -129,6 +157,7 @@ impl AppDelegate {
             timer: RefCell::new(timer),
             window: OnceCell::new(),
             menu_bar: OnceCell::new(),
+            pet: OnceCell::new(),
             ticker: RefCell::new(None),
         });
         // SAFETY: calls NSObject's normal `init`.
@@ -143,14 +172,17 @@ impl AppDelegate {
         }
     }
 
-    /// Moves to the next phase if time has run out, and plays the sound if
-    /// it is turned on. Returns whether the phase ended.
+    /// Moves to the next phase if time has run out. If so, plays the sound if
+    /// it is turned on, and the pet announces it. Returns whether it ended.
     fn end_phase_if_due(&self, now: Duration) -> bool {
         let ended = self.ivars().timer.borrow_mut().tick(now);
-        if let Some(ended) = ended
-            && self.ivars().settings.sound
-        {
-            sound::play_phase_end(ended);
+        if let Some(ended) = ended {
+            if self.ivars().settings.sound {
+                sound::play_phase_end(ended);
+            }
+            if let Some(pet) = self.ivars().pet.get() {
+                pet.announce(ended);
+            }
         }
         ended.is_some()
     }
@@ -162,7 +194,16 @@ impl AppDelegate {
             window.update(&timer, now);
         }
         if let Some(menu_bar) = self.ivars().menu_bar.get() {
-            menu_bar.update(&timer, now, self.mtm());
+            let pet_visible = self.ivars().pet.get().is_some_and(|pet| pet.is_visible());
+            menu_bar.update(&timer, pet_visible, now, self.mtm());
+        }
+        if let Some(pet) = self.ivars().pet.get() {
+            pet.set_mood(match timer.phase() {
+                Phase::Focus if timer.is_running() => Mood::Working,
+                Phase::Focus => Mood::Waiting,
+                // Even before Start is pressed: it has just said "Break time".
+                Phase::ShortBreak | Phase::LongBreak => Mood::Resting,
+            });
         }
 
         // Only keep updating while there is a countdown to show.
@@ -171,7 +212,8 @@ impl AppDelegate {
             *ticker = None; // Dropping the ticker stops it.
         } else if ticker.is_none() {
             // SAFETY: `update:` is defined above and accepts an NSTimer.
-            *ticker = Some(unsafe { Ticker::start(self, sel!(update:)) });
+            let countdown = unsafe { Ticker::start(self, sel!(update:), COUNTDOWN_INTERVAL) };
+            *ticker = Some(countdown.keep_punctual("Pomodoro countdown is running"));
         }
     }
 }

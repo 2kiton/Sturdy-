@@ -5,10 +5,9 @@
 //!
 //! Each file added to this folder must also be listed here.
 
-// Nothing draws the pet yet, so Rust would warn that these are unused.
-// TODO: remove both `allow`s once the pet is on screen and chases apps.
-#[allow(dead_code)]
 pub mod lines;
+// TODO: remove this `allow` once the pet chases apps. Until then, Rust would
+// warn that the chasing code is unused.
 #[allow(dead_code)]
 pub mod pet;
 pub mod settings;

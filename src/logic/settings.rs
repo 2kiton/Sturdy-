@@ -34,10 +34,12 @@ pub struct Settings {
     pub auto_start: bool,
     /// Whether to play a sound when a phase ends.
     pub sound: bool,
+    /// Whether the pet comes out when the app starts.
+    pub show_pet: bool,
 }
 
 impl Default for Settings {
-    /// The classic pomodoro lengths, with sound on.
+    /// The classic pomodoro lengths, with the sound and pet on.
     fn default() -> Self {
         Self {
             focus_minutes: 25,
@@ -46,6 +48,7 @@ impl Default for Settings {
             sessions_before_long_break: 4,
             auto_start: false,
             sound: true,
+            show_pet: true,
         }
     }
 }
@@ -150,6 +153,7 @@ mod tests {
     fn default_settings_are_the_classic_pomodoro() {
         let settings = Settings::default();
         assert!(settings.sound);
+        assert!(settings.show_pet);
         assert_eq!(
             settings.timer_config(),
             TimerConfig {
@@ -182,6 +186,7 @@ mod tests {
             sessions_before_long_break: 2,
             auto_start: true,
             sound: false,
+            show_pet: false,
         };
         // Saving twice checks that an existing file can be replaced.
         Settings::default().save(&path).unwrap();

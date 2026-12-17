@@ -1,59 +1,58 @@
-//! The repeating update that keeps the countdown moving.
+//! Calls a method over and over, for things that change with time.
 //!
-//! `app.rs` creates a `Ticker` when the timer starts and drops it when the
-//! timer stops, so the app does no work at all while nothing is counting.
+//! Used for the countdown and for moving the pet. Dropping a `Ticker` stops
+//! it, so the app does no work while nothing is changing.
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2_foundation::{
-    NSActivityOptions, NSObjectProtocol, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer,
-    ns_string,
+    NSActivityOptions, NSObjectProtocol, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString,
+    NSTimer,
 };
 
-/// Seconds between updates. Shorter than a second so the display never
-/// visibly skips a number.
-const UPDATE_INTERVAL: f64 = 0.25;
-
-/// Calls a method over and over until it is dropped.
 pub struct Ticker {
     timer: Retained<NSTimer>,
-    /// Our request to macOS not to slow the app down. See `start`.
-    activity: Retained<ProtocolObject<dyn NSObjectProtocol>>,
+    /// Our request to macOS not to slow the app down. See `keep_punctual`.
+    activity: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
 }
 
 impl Ticker {
-    /// Starts calling `action` on `target`.
+    /// Starts calling `action` on `target` every `interval` seconds.
     ///
     /// # Safety
     /// `target` must have the method `action`, and it must accept an `NSTimer`.
-    pub unsafe fn start(target: &AnyObject, action: Sel) -> Self {
+    pub unsafe fn start(target: &AnyObject, action: Sel, interval: f64) -> Self {
         // SAFETY: the caller promises that `target` and `action` match.
         let timer = unsafe {
             NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
-                UPDATE_INTERVAL,
-                target,
-                action,
-                None,
-                true,
+                interval, target, action, None, true,
             )
         };
-        // "Common modes" keeps the countdown moving while a menu is open or
-        // the window is being dragged.
+        // "Common modes" keeps it going while a menu is open or a window is
+        // being dragged.
         // SAFETY: the app only runs on the main thread, which owns this run
         // loop.
         unsafe {
             NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
         }
+        Self {
+            timer,
+            activity: None,
+        }
+    }
 
-        // macOS slows down apps whose windows are hidden ("App Nap"), which
-        // could make the end-of-phase sound late. This asks it not to, while
-        // still letting the Mac go to sleep normally.
+    /// Asks macOS to keep this on time.
+    ///
+    /// macOS slows down apps whose windows are hidden ("App Nap"), which
+    /// could make the end-of-phase sound late. The Mac can still go to sleep
+    /// normally. `reason` is shown in macOS's own diagnostic tools.
+    pub fn keep_punctual(mut self, reason: &str) -> Self {
         let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
             NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-            ns_string!("Pomodoro countdown is running"),
+            &NSString::from_str(reason),
         );
-
-        Self { timer, activity }
+        self.activity = Some(activity);
+        self
     }
 }
 
@@ -61,7 +60,9 @@ impl Ticker {
 impl Drop for Ticker {
     fn drop(&mut self) {
         self.timer.invalidate();
-        // SAFETY: this is the activity we began in `start`, ended only once.
-        unsafe { NSProcessInfo::processInfo().endActivity(&self.activity) };
+        if let Some(activity) = &self.activity {
+            // SAFETY: we began this activity ourselves and end it only once.
+            unsafe { NSProcessInfo::processInfo().endActivity(activity) };
+        }
     }
 }

@@ -1,7 +1,7 @@
 //! The icon and countdown on the right of the menu bar, and its menu.
 //!
 //! Like `timer_window.rs`, this only displays things. Menu clicks are sent to
-//! `app.rs`, using the same methods as the window's buttons.
+//! `app.rs`. Start, Skip and Reset use the same methods as the window's buttons.
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -23,6 +23,7 @@ pub struct MenuBar {
     item: Retained<NSStatusItem>,
     status_line: Retained<NSMenuItem>,
     start_item: Retained<NSMenuItem>,
+    pet_item: Retained<NSMenuItem>,
     /// What is on screen now. See `update`.
     shown: RefCell<Option<Shown>>,
 }
@@ -35,17 +36,20 @@ struct Shown {
     countdown: String,
     status: String,
     start_text: &'static str,
+    pet_visible: bool,
 }
 
 impl MenuBar {
     /// Adds the item to the menu bar.
     ///
     /// `target` is the object that receives menu clicks. It must have the
-    /// methods `startOrPause:`, `skipPhase:`, `resetPhase:` and `showTimer:`.
+    /// methods `startOrPause:`, `skipPhase:`, `resetPhase:`, `togglePet:` and
+    /// `showTimer:`.
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> Self {
         // An item without an action can't be clicked, so macOS greys it out.
         let status_line = menu_item("", None, None, mtm);
         let start_item = menu_item("Start", Some(sel!(startOrPause:)), Some(target), mtm);
+        let pet_item = menu_item("", Some(sel!(togglePet:)), Some(target), mtm);
 
         let menu = NSMenu::new(mtm);
         menu.addItem(&status_line);
@@ -64,6 +68,7 @@ impl MenuBar {
             mtm,
         ));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&pet_item);
         menu.addItem(&menu_item(
             "Show Timer",
             Some(sel!(showTimer:)),
@@ -97,15 +102,22 @@ impl MenuBar {
             item,
             status_line,
             start_item,
+            pet_item,
             shown: RefCell::new(None),
         }
     }
 
-    /// Makes the menu bar match the timer.
+    /// Makes the menu bar match the timer and the pet.
     ///
     /// This runs four times a second but the text changes only once, so it
     /// remembers what is on screen and skips the work if nothing is new.
-    pub fn update(&self, timer: &PomodoroTimer, now: Duration, mtm: MainThreadMarker) {
+    pub fn update(
+        &self,
+        timer: &PomodoroTimer,
+        pet_visible: bool,
+        now: Duration,
+        mtm: MainThreadMarker,
+    ) {
         let started = timer.is_running() || timer.is_paused();
         let new = Shown {
             phase: timer.phase(),
@@ -122,6 +134,7 @@ impl MenuBar {
                 labels::progress_text(timer)
             ),
             start_text: labels::start_button_text(timer),
+            pet_visible,
         };
         if self.shown.borrow().as_ref() == Some(&new) {
             return;
@@ -139,6 +152,12 @@ impl MenuBar {
         self.status_line.setTitle(&NSString::from_str(&new.status));
         self.start_item
             .setTitle(&NSString::from_str(new.start_text));
+
+        self.pet_item.setTitle(if new.pet_visible {
+            ns_string!("Hide Pet")
+        } else {
+            ns_string!("Show Pet")
+        });
 
         *self.shown.borrow_mut() = Some(new);
     }

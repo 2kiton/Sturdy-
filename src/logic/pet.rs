@@ -142,6 +142,9 @@ struct Speech {
 pub struct Pose {
     /// Where to draw it, including any hop or shake.
     pub position: Point,
+    /// The same without the hop or shake. The speech bubble uses this, so the
+    /// words stay steady and easy to read.
+    pub resting: Point,
     pub facing: Facing,
     /// What the speech bubble says, if there is one.
     pub speech: Option<&'static str>,
@@ -209,6 +212,7 @@ impl Pet {
         }
         Pose {
             position,
+            resting: self.position,
             facing: self.facing,
             speech: self.speech.map(|speech| speech.text),
         }

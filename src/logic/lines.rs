@@ -17,16 +17,16 @@ pub const HELD: &str = "Let me down!";
 /// What the user is doing, which decides what the pet says when idle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
-    /// The timer isn't running.
+    /// It is time to focus, but the timer isn't running.
     Waiting,
     /// A focus session is running.
     Working,
-    /// A break is running.
+    /// It is time for a break.
     Resting,
 }
 
 const WAITING: &[&str] = &[
-    "That Start button won't press itself.",
+    "That timer won't start itself.",
     "So... are we working or what?",
     "I've seen glaciers start faster.",
     "Any day now.",

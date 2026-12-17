@@ -4,8 +4,9 @@ A lightweight pomodoro timer for macOS with a desktop pet that gets hostile
 when you open distracting apps. Written in Rust, with no login, no backend and
 no network access.
 
-**Status:** early development. The timer works, in a window and in
-the menu bar; the pet doesn't exist yet. The roadmap below shows what is finished.
+**Status:** early development. The timer works, in a window and in the menu
+bar, and the pet wanders around the screen. It doesn't chase apps yet. The
+roadmap below shows what is finished.
 
 ## Running it
 
@@ -38,6 +39,10 @@ open -e ~/Library/Application\ Support/Sturdy+/settings.json
   uses the default settings and leaves the file alone.
 - A misspelled setting name is ignored, so that setting keeps its default.
 - Lengths are kept between 1 minute and 24 hours, in whole minutes.
+- `"show_pet": false` keeps the pet away when the app starts. Hide Pet in the
+  menu bar only lasts until you restart the app.
+- A file made by an older version may be missing newer settings. You can add
+  them yourself.
 - Deleting the file resets everything.
 
 ## Project layout
@@ -46,7 +51,10 @@ open -e ~/Library/Application\ Support/Sturdy+/settings.json
 src/
   main.rs    Entry point
   logic/     The rules: timer, pet behaviour, settings. No macOS code.
-  mac/       Windows, menu bar and anything that talks to macOS
+  mac/       Windows, menu bar, the pet on screen, and anything that talks to
+             macOS
+assets/      The default pet picture
+scripts/     Helper scripts; draw_goose.py is where the goose can be edited
 ```
 
 ## Roadmap
@@ -57,7 +65,7 @@ src/
 - [x] Menu bar countdown
 - [x] Saved settings
 - [x] Pet logic
-- [ ] Pet on screen
+- [x] Pet on screen
 - [ ] Chasing distracting apps
 - [ ] Settings window
 - [ ] Custom pet images
