@@ -4,5 +4,8 @@
 # macOS Finder metadata.
 .DS_Store
 
+# Python's cache, made when one script imports another.
+__pycache__/
+
 # Cargo.lock is deliberately NOT ignored: committing it means everyone
 # builds the app with exactly the same library versions.

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The app's identity card, which macOS reads before starting it.
+  scripts/bundle.sh copies this into Sturdy+.app and replaces __VERSION__
+  with the version in Cargo.toml, so the version only needs changing there.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The name shown in the menu bar, Finder and the Dock. -->
+    <key>CFBundleName</key>
+    <string>Sturdy+</string>
+    <key>CFBundleDisplayName</key>
+    <string>Sturdy+</string>
+
+    <!-- A unique ID for the app, written like a reversed web address. macOS
+         uses it to keep the app's preferences apart from other apps'. -->
+    <key>CFBundleIdentifier</key>
+    <string>io.github.2kiton.sturdy-plus</string>
+
+    <!-- The program inside Sturdy+.app/Contents/MacOS to start. -->
+    <key>CFBundleExecutable</key>
+    <string>sturdy-plus</string>
+
+    <!-- The icon, in Sturdy+.app/Contents/Resources. -->
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+
+    <!-- The version people see, and the build number macOS compares. -->
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__VERSION__</string>
+
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+
+    <!-- Matches MACOSX_DEPLOYMENT_TARGET in .cargo/config.toml. Older macOS
+         versions refuse to open the app instead of crashing. -->
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+
+    <!-- Draw sharply on Retina displays. -->
+    <key>NSHighResolutionCapable</key>
+    <true/>
+
+    <!-- The App Store category, also used by Finder. -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+</dict>
+</plist>

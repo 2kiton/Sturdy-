@@ -26,6 +26,33 @@ To test without waiting 25 minutes, make every phase 10 seconds long:
 STURDY_FAST=1 cargo run
 ```
 
+## Building the app
+
+```bash
+scripts/bundle.sh
+```
+
+This makes `target/Sturdy+.app`, a normal Mac app with an icon. Double-click
+it, or drag it into your Applications folder to keep it.
+
+It runs on Macs with Apple chips only. It is signed without an Apple
+Developer account and isn't checked by Apple ("notarised"). That's fine on
+the Mac that built it, but if a copy is downloaded onto another Mac, macOS
+blocks it until it is allowed in System Settings > Privacy & Security.
+
+On a Mac with Apple chips, the finished app measured:
+
+| | |
+| --- | --- |
+| Size | 640 KB |
+| Memory (as shown in Activity Monitor) | 23 MB |
+| CPU while the pet is out | about 2% |
+| CPU while the timer runs with the pet hidden | about 1% |
+| CPU while paused with the pet hidden | 0% |
+
+The app icon is drawn by `scripts/make_icon.py`, from the same goose as
+`scripts/draw_goose.py`.
+
 ## Settings
 
 Open **Settings…** from the Sturdy+ menu (Cmd+,) or from the menu bar
@@ -106,8 +133,9 @@ src/
   logic/     The rules: timer, pet behaviour, settings. No macOS code.
   mac/       Windows, menu bar, the pet on screen, and anything that talks to
              macOS
-assets/      The default pet picture
-scripts/     Helper scripts; draw_goose.py is where the goose can be edited
+assets/      The default pet picture, the app icon and the app's Info.plist
+scripts/     bundle.sh builds the app; draw_goose.py and make_icon.py draw
+             the goose and the icon
 ```
 
 ## Roadmap
@@ -122,5 +150,5 @@ scripts/     Helper scripts; draw_goose.py is where the goose can be edited
 - [x] Chasing distracting apps
 - [x] Settings window
 - [x] Custom pet images
-- [ ] App bundle
+- [x] App bundle
 - [ ] Downloadable release
