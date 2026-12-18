@@ -107,12 +107,19 @@ mod tests {
         }
     }
 
+    /// Doesn't check the words themselves, so lines can be reworded freely.
     #[test]
     fn announcements_are_about_the_phase_that_comes_next() {
         let line = |finished, next| phase_end(PhaseEnded { finished, next });
-        assert!(line(Phase::ShortBreak, Phase::Focus).contains("Back to work"));
-        assert!(line(Phase::LongBreak, Phase::Focus).contains("Back to work"));
-        assert!(line(Phase::Focus, Phase::ShortBreak).contains("Break time"));
-        assert!(line(Phase::Focus, Phase::LongBreak).contains("Long break"));
+        let focus = line(Phase::ShortBreak, Phase::Focus);
+        let short_break = line(Phase::Focus, Phase::ShortBreak);
+        let long_break = line(Phase::Focus, Phase::LongBreak);
+
+        // Going back to focus sounds the same after either kind of break.
+        assert_eq!(line(Phase::LongBreak, Phase::Focus), focus);
+        // Each kind of phase has its own announcement.
+        assert_ne!(focus, short_break);
+        assert_ne!(focus, long_break);
+        assert_ne!(short_break, long_break);
     }
 }
