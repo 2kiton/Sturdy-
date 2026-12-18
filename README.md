@@ -49,6 +49,21 @@ open -e ~/Library/Application\ Support/Sturdy+/settings.json
   them yourself.
 - Deleting the file resets everything.
 
+### Pet picture
+
+Under **Pet** in Settings, drop a picture onto the preview box or click
+**Choose…**. PNG, JPEG, WebP and GIF pictures up to 20 MB work, and animated
+GIFs play.
+
+- Pictures are fitted into the pet's square without stretching. One with a
+  see-through background looks best; backgrounds aren't removed.
+- Small pictures (128 pixels across or fewer) are enlarged with sharp
+  pixels, like the goose. Larger ones are smoothed.
+- Set **Picture faces** to the way your picture faces, so the pet looks
+  where it walks.
+- The picture is copied into the app's folder, so the original can be moved
+  or deleted. **Use Goose** brings the goose back.
+
 ### Distracting apps
 
 Add apps under **Distracting apps** in Settings, from the apps that are open
@@ -106,6 +121,6 @@ scripts/     Helper scripts; draw_goose.py is where the goose can be edited
 - [x] Pet on screen
 - [x] Chasing distracting apps
 - [x] Settings window
-- [ ] Custom pet images
+- [x] Custom pet images
 - [ ] App bundle
 - [ ] Downloadable release

@@ -87,7 +87,10 @@ impl Area {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which way the pet faces. Settings also use this to store which way the
+/// user's own picture faces, written "left" or "right" in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Facing {
     Left,
     Right,

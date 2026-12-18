@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::logic::pet::Facing;
 use crate::logic::timer::TimerConfig;
 
 /// The longest a phase can be: 24 hours. `timer.rs` has the same limit as a
@@ -43,6 +44,12 @@ pub struct Settings {
     pub chase_apps: ChaseApps,
     /// The apps the pet closes. Anything not listed is left alone.
     pub hostile_apps: Vec<HostileApp>,
+    /// The user's own pet picture: the name of its copy in the app's folder.
+    /// `None` means the goose.
+    pub pet_picture: Option<String>,
+    /// Which way that picture faces, so it can be flipped to face where the
+    /// pet walks. The goose faces left.
+    pub pet_faces: Facing,
 }
 
 /// When the pet chases distracting apps.
@@ -113,6 +120,8 @@ impl Default for Settings {
                 // The iPhone app, which runs on Macs with Apple chips.
                 app("Snapchat", "com.toyopagroup.picaboo"),
             ],
+            pet_picture: None,
+            pet_faces: Facing::Left,
         }
     }
 }
@@ -311,6 +320,8 @@ mod tests {
                 bundle_id: "com.example.game".to_owned(),
                 enabled: false,
             }],
+            pet_picture: Some("pet-1.gif".to_owned()),
+            pet_faces: Facing::Right,
         };
         // Saving twice checks that an existing file can be replaced.
         Settings::default().save(&path).unwrap();

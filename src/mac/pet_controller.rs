@@ -20,6 +20,7 @@ use crate::logic::lines::{self, Mood};
 use crate::logic::pet::{PET_SIZE, Pet, Point, Pose};
 use crate::logic::timer::PhaseEnded;
 use crate::mac::app_watch::{self, OtherApp};
+use crate::mac::pet_image::PetPicture;
 use crate::mac::pet_panel::{MouseAction, PetPanel};
 use crate::mac::speech_bubble::SpeechBubble;
 use crate::mac::ticker::Ticker;
@@ -151,6 +152,11 @@ impl PetController {
     /// Tells the pet what the user is doing, so it says fitting things.
     pub fn set_mood(&self, mood: Mood) {
         self.ivars().pet.borrow_mut().set_mood(mood);
+    }
+
+    /// Changes what the pet looks like.
+    pub fn set_picture(&self, picture: PetPicture) {
+        self.panel().set_picture(picture);
     }
 
     /// Makes the pet announce the end of a phase.

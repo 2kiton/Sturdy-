@@ -23,6 +23,7 @@ use crate::logic::settings::{ChaseApps, Settings};
 use crate::logic::timer::{Phase, PomodoroTimer, TimerConfig};
 use crate::mac::menu_bar::MenuBar;
 use crate::mac::pet_controller::PetController;
+use crate::mac::pet_image::PetPicture;
 use crate::mac::settings_window::SettingsWindow;
 use crate::mac::ticker::Ticker;
 use crate::mac::timer_window::TimerWindow;
@@ -71,10 +72,15 @@ define_class!(
             self.ivars()
                 .window
                 .get_or_init(|| TimerWindow::new(self, self.mtm()));
-            self.ivars()
+            let pet = self
+                .ivars()
                 .pet
-                .get_or_init(|| PetController::new(self.mtm()))
-                .set_visible(self.ivars().settings.borrow().show_pet);
+                .get_or_init(|| PetController::new(self.mtm()));
+            {
+                let settings = self.ivars().settings.borrow();
+                pet.set_picture(PetPicture::load(&settings));
+                pet.set_visible(settings.show_pet);
+            }
             // SAFETY: `frontAppChanged:` is defined below and accepts a
             // notification. This delegate lives until the app quits.
             unsafe { app_watch::on_front_app_changed(self, sel!(frontAppChanged:)) };
@@ -290,10 +296,13 @@ impl AppDelegate {
             .set_config(timer_config(new));
         // Ticking "Show the pet" also lets it out now, and unticking puts it
         // away, so the box always matches what is on screen.
-        if new.show_pet != old.show_pet
-            && let Some(pet) = self.ivars().pet.get()
-        {
-            pet.set_visible(new.show_pet);
+        if let Some(pet) = self.ivars().pet.get() {
+            if new.show_pet != old.show_pet {
+                pet.set_visible(new.show_pet);
+            }
+            if new.pet_picture != old.pet_picture || new.pet_faces != old.pet_faces {
+                pet.set_picture(PetPicture::load(new));
+            }
         }
         // Also checks again whether the pet should chase the app in front.
         self.refresh(clock::now());

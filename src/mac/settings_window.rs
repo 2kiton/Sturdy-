@@ -6,11 +6,13 @@
 //! each change it hands the whole copy to `app.rs`, which saves it to the
 //! file and puts it into effect.
 //!
-//! Adding apps uses `app_picker.rs`.
+//! Adding apps uses `app_picker.rs`. The pet's picture is checked and copied
+//! by `pet_image.rs`, and previewed in a `picture_well.rs` box.
 
 use std::cell::{OnceCell, RefCell};
+use std::path::PathBuf;
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
@@ -23,10 +25,13 @@ use objc2_foundation::{
     NSArray, NSEdgeInsets, NSObject, NSPoint, NSRect, NSSize, NSString, ns_string,
 };
 
+use crate::logic::pet::Facing;
 use crate::logic::settings::{
     AddAppError, ChaseApps, MAX_MINUTES, MAX_SESSIONS, Settings, is_protected,
 };
 use crate::mac::app_picker::{self, Candidate};
+use crate::mac::pet_image::{self, FILE_TYPES, PetPicture};
+use crate::mac::picture_well::{PictureWell, WELL_SIZE};
 
 // Sizes are in points.
 const CONTENT_WIDTH: f64 = 400.0;
@@ -62,6 +67,12 @@ const CHASE_CHOICES: [(&str, ChaseApps); 2] = [
     ("Whenever the pet is out", ChaseApps::Always),
 ];
 
+/// The choices in the "Picture faces" menu, in order.
+const FACE_CHOICES: [(&str, Facing); 2] = [("Left", Facing::Left), ("Right", Facing::Right)];
+
+const PICTURE_HINT: &str = "Drop a PNG, JPEG, WebP or GIF on the box, or choose one. \
+    Pictures with see-through backgrounds look best.";
+
 const WARNING: &str = "When the pet reaches one of these apps, it quits it. If the app \
     hasn't closed 1.5 seconds later, it is force-quit, and unsaved work in it can be \
     lost. Apps that aren't listed, like web browsers, are left alone.";
@@ -86,6 +97,8 @@ struct Controls {
     sound: Retained<NSButton>,
     show_pet: Retained<NSButton>,
     chase_apps: Retained<NSPopUpButton>,
+    picture_well: Retained<PictureWell>,
+    pet_faces: Retained<NSPopUpButton>,
     /// One row per hostile app. Rebuilt whenever the list changes.
     app_list: Retained<NSStackView>,
     add_button: Retained<NSButton>,
@@ -130,12 +143,34 @@ define_class!(
             let chase = CHASE_CHOICES
                 .get(controls.chase_apps.indexOfSelectedItem() as usize)
                 .map_or(ChaseApps::DuringFocus, |(_, choice)| *choice);
+            let faces = FACE_CHOICES
+                .get(controls.pet_faces.indexOfSelectedItem() as usize)
+                .map_or(Facing::Left, |(_, choice)| *choice);
             self.change(|settings| {
                 settings.auto_start = is_ticked(&controls.auto_start);
                 settings.sound = is_ticked(&controls.sound);
                 settings.show_pet = is_ticked(&controls.show_pet);
                 settings.chase_apps = chase;
+                settings.pet_faces = faces;
             });
+        }
+
+        #[unsafe(method(choosePicture:))]
+        fn choose_picture(&self, _sender: Option<&AnyObject>) {
+            if let Some(path) = choose_picture_file(self.mtm()) {
+                self.use_picture(path);
+            }
+        }
+
+        /// Goes back to the goose, facing the way it was drawn.
+        #[unsafe(method(useGoose:))]
+        fn use_goose(&self, _sender: Option<&AnyObject>) {
+            self.change(|settings| {
+                settings.pet_picture = None;
+                settings.pet_faces = Facing::Left;
+            });
+            pet_image::remove_unused(None);
+            self.fill_in();
         }
 
         /// The tick box next to an app: chase it or not.
@@ -289,6 +324,42 @@ impl SettingsWindow {
         connect(&chase_apps, sel!(optionChanged:), target);
         rows.push(labelled_row("Chase apps", &[&chase_apps], mtm));
 
+        // The box holds a `Weak` link back, as this object owns the box.
+        let this = Weak::new(self);
+        let on_drop = move |path| {
+            if let Some(this) = this.load() {
+                this.use_picture(path);
+            }
+        };
+        let picture_well = PictureWell::new(PetPicture::goose(), on_drop, mtm);
+        fixed_width(&picture_well, WELL_SIZE);
+        picture_well
+            .heightAnchor()
+            .constraintEqualToConstant(WELL_SIZE)
+            .setActive(true);
+        let picture_buttons = column(
+            &[
+                as_view(&button("Choose…", sel!(choosePicture:), target, mtm)),
+                as_view(&button("Use Goose", sel!(useGoose:), target, mtm)),
+            ],
+            4.0,
+            mtm,
+        );
+        rows.push(labelled_row(
+            "Picture",
+            &[&picture_well, &picture_buttons],
+            mtm,
+        ));
+        let hint = NSTextField::wrappingLabelWithString(&NSString::from_str(PICTURE_HINT), mtm);
+        small_print(&hint);
+        rows.push(indented(&hint, mtm));
+        let pet_faces = NSPopUpButton::new(mtm);
+        for (title, _) in FACE_CHOICES {
+            pet_faces.addItemWithTitle(&NSString::from_str(title));
+        }
+        connect(&pet_faces, sel!(optionChanged:), target);
+        rows.push(labelled_row("Picture faces", &[&pet_faces], mtm));
+
         // --- Distracting apps ---
         sections.push(rows.len());
         rows.push(heading("Distracting apps", mtm));
@@ -297,10 +368,7 @@ impl SettingsWindow {
         let add_button = button("Add App…", sel!(showAddMenu:), target, mtm);
         rows.push(add_button.clone().into_super().into_super());
         let warning = NSTextField::wrappingLabelWithString(&NSString::from_str(WARNING), mtm);
-        warning.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        warning.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
+        small_print(&warning);
         warning.setPreferredMaxLayoutWidth(CONTENT_WIDTH);
         rows.push(warning.into_super().into_super());
 
@@ -329,6 +397,8 @@ impl SettingsWindow {
             sound,
             show_pet,
             chase_apps,
+            picture_well,
+            pet_faces,
             app_list,
             add_button,
         });
@@ -352,6 +422,14 @@ impl SettingsWindow {
             .position(|(_, choice)| *choice == settings.chase_apps)
             .unwrap_or(0);
         controls.chase_apps.selectItemAtIndex(chase as isize);
+        let faces = FACE_CHOICES
+            .iter()
+            .position(|(_, choice)| *choice == settings.pet_faces)
+            .unwrap_or(0);
+        controls.pet_faces.selectItemAtIndex(faces as isize);
+        controls
+            .picture_well
+            .set_picture(PetPicture::load(&settings));
     }
 
     /// Replaces the rows of the app list to match the settings, then makes
@@ -424,6 +502,22 @@ impl SettingsWindow {
             .1
             .setIntegerValue(value as isize);
         self.change(|settings| *number_setting(settings, tag) = value);
+    }
+
+    /// Copies a picture in and makes it the pet, or explains why it can't.
+    fn use_picture(&self, path: PathBuf) {
+        match pet_image::import(&path) {
+            Ok(name) => {
+                self.change(|settings| settings.pet_picture = Some(name.clone()));
+                // The pet has loaded the new picture by now, so the old copy
+                // can go.
+                pet_image::remove_unused(Some(&name));
+                self.fill_in();
+            }
+            Err(error) => {
+                app_picker::show_problem("That picture can't be used", &error.explain(), self.mtm())
+            }
+        }
     }
 
     /// Adds an app to the list, or explains why it can't be.
@@ -589,6 +683,35 @@ fn connect(control: &objc2_app_kit::NSControl, action: Sel, target: &AnyObject) 
         control.setTarget(Some(target));
         control.setAction(Some(action));
     }
+}
+
+/// Makes a label small and grey, for notes.
+fn small_print(label: &NSTextField) {
+    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    label.setFont(Some(&NSFont::systemFontOfSize(
+        NSFont::smallSystemFontSize(),
+    )));
+}
+
+/// Asks the user to pick a picture file. `None` if they cancel.
+fn choose_picture_file(mtm: MainThreadMarker) -> Option<PathBuf> {
+    let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+    panel.setMessage(Some(ns_string!("Choose a picture for the pet")));
+    panel.setPrompt(Some(ns_string!("Use Picture")));
+    panel.setCanChooseFiles(true);
+    panel.setCanChooseDirectories(false);
+    panel.setAllowsMultipleSelection(false);
+    let types: Vec<_> = FILE_TYPES
+        .iter()
+        .map(|kind| NSString::from_str(kind))
+        .collect();
+    // See `app_picker.rs` for why this older way is used.
+    #[allow(deprecated)]
+    panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&types)));
+    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+        return None;
+    }
+    Some(PathBuf::from(panel.URL()?.path()?.to_string()))
 }
 
 fn fixed_width(view: &NSView, width: f64) {

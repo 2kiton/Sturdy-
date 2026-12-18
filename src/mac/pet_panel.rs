@@ -1,23 +1,20 @@
 //! The small floating window that shows the pet's picture.
 //!
 //! It draws what it is told to and reports mouse clicks. `pet_controller.rs`
-//! decides what happens.
+//! decides what happens. The picture itself comes from `pet_image.rs`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
 use objc2::rc::Retained;
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{
-    NSAffineTransformNSAppKitAdditions, NSCompositingOperation, NSEvent, NSGraphicsContext,
-    NSImage, NSImageInterpolation, NSPanel, NSView,
-};
-use objc2_foundation::{NSAffineTransform, NSData, NSPoint, NSRect, NSSize};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSEvent, NSPanel, NSView};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSTimer};
 
 use crate::logic::pet::{Facing, PET_SIZE, Pose};
-use crate::mac::overlay;
-
-/// The default pet. The picture is stored inside the app itself.
-static GOOSE: &[u8] = include_bytes!("../../assets/goose.png");
+use crate::mac::pet_image::PetPicture;
+use crate::mac::ticker::Ticker;
+use crate::mac::{clock, overlay};
 
 /// Something the user did to the pet with the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,10 +41,22 @@ impl PetPanel {
     pub fn show(&self) {
         // "Regardless" shows it even while another app is in front.
         self.panel.orderFrontRegardless();
+        self.view.start_animation();
     }
 
     pub fn hide(&self) {
         self.panel.orderOut(None);
+        // Hidden pictures don't need to move.
+        self.view.ivars().animation.replace(None);
+    }
+
+    /// Changes the picture.
+    pub fn set_picture(&self, picture: PetPicture) {
+        self.view.ivars().picture.replace(picture);
+        self.view.setNeedsDisplay(true);
+        if self.panel.isVisible() {
+            self.view.start_animation();
+        }
     }
 
     /// Moves the window to match the pet, and turns the picture around if it
@@ -62,9 +71,16 @@ impl PetPanel {
 }
 
 struct PetViewState {
-    image: Option<Retained<NSImage>>,
+    picture: RefCell<PetPicture>,
+    /// Which way the pet faces. The picture is flipped when it faces the
+    /// other way.
     facing: Cell<Facing>,
     on_mouse: Box<dyn Fn(MouseAction)>,
+    /// Moves an animated GIF on to its next frame. Only exists while the
+    /// pet is shown with one.
+    animation: RefCell<Option<Ticker>>,
+    /// When the GIF started playing, from `clock.rs`.
+    animation_start: Cell<Duration>,
 }
 
 define_class!(
@@ -83,28 +99,17 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             let state = self.ivars();
-            let (Some(image), Some(context)) =
-                (&state.image, NSGraphicsContext::currentContext())
-            else {
-                return;
-            };
-            // Keeps the pixels crisp instead of blurring them when enlarged.
-            context.setImageInterpolation(NSImageInterpolation::None);
+            let picture = state.picture.borrow();
+            picture.draw(self.bounds(), state.facing.get() != picture.faces);
+        }
 
-            // The picture faces left. To face right, flip it: stretching by -1
-            // mirrors it to the other side of 0, so move it back first.
-            if state.facing.get() == Facing::Right {
-                let mirror = NSAffineTransform::transform();
-                mirror.translateXBy_yBy(PET_SIZE, 0.0);
-                mirror.scaleXBy_yBy(-1.0, 1.0);
-                mirror.concat();
+        /// Called by the animation ticker: moves a GIF on when it is time.
+        #[unsafe(method(nextFrame:))]
+        fn next_frame(&self, _timer: &NSTimer) {
+            let playing_for = clock::now().saturating_sub(self.ivars().animation_start.get());
+            if self.ivars().picture.borrow().show_frame_at(playing_for.as_secs_f64()) {
+                self.setNeedsDisplay(true);
             }
-            image.drawInRect_fromRect_operation_fraction(
-                self.bounds(),
-                NSRect::ZERO, // Zero means the whole picture.
-                NSCompositingOperation::SourceOver,
-                1.0,
-            );
         }
 
         /// Lets the pet be grabbed while another app is in front. Normally the
@@ -134,12 +139,27 @@ define_class!(
 impl PetView {
     fn new(on_mouse: Box<dyn Fn(MouseAction)>, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(PetViewState {
-            image: NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(GOOSE)),
+            picture: RefCell::new(PetPicture::goose()),
             facing: Cell::new(Facing::Left),
             on_mouse,
+            animation: RefCell::new(None),
+            animation_start: Cell::new(Duration::ZERO),
         });
         let frame = NSRect::new(NSPoint::ZERO, NSSize::new(PET_SIZE, PET_SIZE));
         // SAFETY: this is NSView's normal way to be created.
         unsafe { msg_send![super(this), initWithFrame: frame] }
+    }
+
+    /// Plays the picture from the start if it is an animated GIF, and
+    /// otherwise makes sure nothing is ticking.
+    fn start_animation(&self) {
+        let state = self.ivars();
+        let interval = state.picture.borrow().frame_interval();
+        let ticker = interval.map(|interval| {
+            state.animation_start.set(clock::now());
+            // SAFETY: `nextFrame:` is defined above and accepts an NSTimer.
+            unsafe { Ticker::start(self, sel!(nextFrame:), interval) }
+        });
+        state.animation.replace(ticker);
     }
 }
