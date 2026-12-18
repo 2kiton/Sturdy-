@@ -23,5 +23,7 @@ mod screens;
 mod settings_window;
 mod sound;
 mod speech_bubble;
+mod theme;
 mod ticker;
 mod timer_window;
+mod widgets;

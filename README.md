@@ -44,14 +44,28 @@ On a Mac with Apple chips, the finished app measured:
 
 | | |
 | --- | --- |
-| Size | 1.1 MB, half of it the icon |
-| Memory (as shown in Activity Monitor) | 23 MB |
+| Size | 2.2 MB: 1.5 MB of fonts and 0.6 MB of icon |
+| Memory (as shown in Activity Monitor) | 28 MB |
 | CPU while the pet is out | about 2% |
 | CPU while the timer runs with the pet hidden | about 1% |
 | CPU while paused with the pet hidden | 0% |
 
 The app icon is drawn by `scripts/make_icon.py`, from the default pet
 picture in `assets/pet.png`.
+
+## Look
+
+The colours and fonts follow Incline: cream and moss green, or deep green
+in Dark Mode, which the app follows by itself. Focus is shown in green and
+breaks in gold. The fonts are built into the app, so nothing needs
+installing:
+
+- [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) for headings
+- [Inter](https://github.com/rsms/inter) for text
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) for the countdown
+
+All three are free under the SIL Open Font License; the licences are in
+`assets/fonts/`.
 
 ## Settings
 
@@ -133,7 +147,8 @@ src/
   logic/     The rules: timer, pet behaviour, settings. No macOS code.
   mac/       Windows, menu bar, the pet on screen, and anything that talks to
              macOS
-assets/      The default pet picture, the app icon and the app's Info.plist
+assets/      The default pet picture, the app icon, the fonts and the app's
+             Info.plist
 scripts/     bundle.sh builds the app; make_icon.py draws the icon
 ```
 

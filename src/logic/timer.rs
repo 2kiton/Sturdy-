@@ -80,6 +80,9 @@ pub struct PomodoroTimer {
     state: State,
     /// Focus sessions finished since the last long break.
     completed_focus: u32,
+    /// How long the current phase was when it started. Kept separately from
+    /// `config` because new settings don't change a phase under way.
+    started_length: Duration,
 }
 
 impl PomodoroTimer {
@@ -90,6 +93,7 @@ impl PomodoroTimer {
             phase: Phase::Focus,
             state: State::Ready,
             completed_focus: 0,
+            started_length: Duration::ZERO,
         }
     }
 
@@ -124,10 +128,23 @@ impl PomodoroTimer {
         }
     }
 
+    /// How much of the current phase has passed, from 0.0 (not started) to
+    /// 1.0 (time is up). Used for the progress bar.
+    pub fn fraction_done(&self, now: Duration) -> f64 {
+        if self.state == State::Ready || self.started_length.is_zero() {
+            return 0.0;
+        }
+        let left = self.remaining(now).as_secs_f64() / self.started_length.as_secs_f64();
+        (1.0 - left).clamp(0.0, 1.0)
+    }
+
     // ----- Buttons -----
 
     /// Starts the phase, or resumes it if paused. Does nothing if running.
     pub fn start(&mut self, now: Duration) {
+        if self.state == State::Ready {
+            self.started_length = self.config.length_of(self.phase);
+        }
         if !self.is_running() {
             self.state = State::Running {
                 ends_at: now + self.remaining(now),
@@ -528,5 +545,26 @@ mod tests {
         assert_eq!(format_countdown(Duration::from_millis(1)), "00:01");
         assert_eq!(format_countdown(secs(0)), "00:00");
         assert_eq!(format_countdown(secs(120 * 60)), "120:00");
+    }
+
+    #[test]
+    fn fraction_done_follows_the_phase_it_started_with() {
+        let mut timer = PomodoroTimer::new(test_config());
+        assert_eq!(timer.fraction_done(secs(0)), 0.0);
+        timer.start(secs(0));
+        assert_eq!(timer.fraction_done(secs(25)), 0.25);
+        // New settings don't change a phase under way, so neither does the bar.
+        timer.set_config(TimerConfig {
+            focus: secs(400),
+            ..test_config()
+        });
+        assert_eq!(timer.fraction_done(secs(50)), 0.5);
+        timer.pause(secs(50));
+        assert_eq!(timer.fraction_done(secs(90)), 0.5);
+        // Time up shows a full bar, never more.
+        timer.start(secs(90));
+        assert_eq!(timer.fraction_done(secs(500)), 1.0);
+        timer.reset();
+        assert_eq!(timer.fraction_done(secs(500)), 0.0);
     }
 }

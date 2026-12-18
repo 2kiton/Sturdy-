@@ -6,34 +6,38 @@
 use std::time::Duration;
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSFont, NSFontWeightLight, NSFontWeightSemibold,
-    NSLayoutAttribute, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
-    NSWindow, NSWindowStyleMask,
+    NSBackingStoreType, NSLayoutAttribute, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString, ns_string};
 
-use crate::logic::timer::{Phase, PomodoroTimer, format_countdown};
+use crate::logic::timer::{PomodoroTimer, format_countdown};
 use crate::mac::labels;
+use crate::mac::theme::{self, Colour, Typeface};
+use crate::mac::widgets::{ButtonStyle, PhasePill, PillButton, ProgressBar};
 
 // Sizes are in points, macOS's unit of length (1 point = 2 pixels on Retina).
-const WINDOW_WIDTH: f64 = 280.0;
-const PADDING: f64 = 20.0;
-const PHASE_FONT_SIZE: f64 = 15.0;
-const COUNTDOWN_FONT_SIZE: f64 = 56.0;
+const WINDOW_WIDTH: f64 = 300.0;
+const PADDING: f64 = 24.0;
+/// The title bar is see-through and the contents run up behind it, so the
+/// top needs extra room to keep clear of the close and minimise buttons.
+const TITLE_BAR_ROOM: f64 = 28.0;
+const COUNTDOWN_FONT_SIZE: f64 = 60.0;
 const PROGRESS_FONT_SIZE: f64 = 12.0;
 /// Wide enough for "Resume", so the buttons don't shift when the text changes.
-const START_BUTTON_WIDTH: f64 = 88.0;
+const START_BUTTON_WIDTH: f64 = 104.0;
 
 /// The window, plus the parts of it whose contents change.
 pub struct TimerWindow {
     window: Retained<NSWindow>,
-    phase_label: Retained<NSTextField>,
+    phase_pill: Retained<PhasePill>,
     countdown_label: Retained<NSTextField>,
+    progress_bar: Retained<ProgressBar>,
     progress_label: Retained<NSTextField>,
-    start_button: Retained<NSButton>,
+    start_button: Retained<PillButton>,
 }
 
 impl TimerWindow {
@@ -42,54 +46,64 @@ impl TimerWindow {
     /// `target` is the object that receives button clicks. It must have the
     /// methods `startOrPause:`, `skipPhase:` and `resetPhase:`.
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> Self {
-        // SAFETY: these are constants provided by macOS.
-        let (light, semibold) = unsafe { (NSFontWeightLight, NSFontWeightSemibold) };
+        // --- What it shows ---
+        let phase_pill = PhasePill::new(mtm);
 
-        // --- Text ---
-        let phase_label = label(mtm);
-        phase_label.setFont(Some(&NSFont::systemFontOfSize_weight(
-            PHASE_FONT_SIZE,
-            semibold,
-        )));
-
-        // In this font all digits are equally wide, so the countdown
-        // doesn't wobble as it changes.
+        // The countdown's font, JetBrains Mono, has equally wide digits, so
+        // it doesn't wobble as it changes. Its look is set in `update`.
         let countdown_label = label(mtm);
-        countdown_label.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
-            COUNTDOWN_FONT_SIZE,
-            light,
-        )));
+
+        let progress_bar = ProgressBar::new(mtm);
 
         let progress_label = label(mtm);
-        progress_label.setFont(Some(&NSFont::systemFontOfSize(PROGRESS_FONT_SIZE)));
-        progress_label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        progress_label.setFont(Some(&theme::font(
+            Typeface::Text,
+            PROGRESS_FONT_SIZE,
+            theme::MEDIUM,
+        )));
+        progress_label.setTextColor(Some(&Colour::Muted.ns()));
 
         // --- Buttons ---
-        let reset_button = button("Reset", sel!(resetPhase:), target, mtm);
-        let start_button = button("Start", sel!(startOrPause:), target, mtm);
-        let skip_button = button("Skip", sel!(skipPhase:), target, mtm);
-
-        // "\r" is the Return key. This also highlights it as the main button.
+        // SAFETY: `target` has every action used here; see above.
+        let (reset_button, start_button, skip_button) = unsafe {
+            (
+                PillButton::new(
+                    "Reset",
+                    ButtonStyle::Outlined,
+                    sel!(resetPhase:),
+                    target,
+                    mtm,
+                ),
+                PillButton::new(
+                    "Start",
+                    ButtonStyle::Filled(Colour::MossButton),
+                    sel!(startOrPause:),
+                    target,
+                    mtm,
+                ),
+                PillButton::new("Skip", ButtonStyle::Outlined, sel!(skipPhase:), target, mtm),
+            )
+        };
+        // "\r" is the Return key.
         start_button.setKeyEquivalent(ns_string!("\r"));
-        start_button
-            .widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(START_BUTTON_WIDTH)
-            .setActive(true);
+        start_button.set_min_width(START_BUTTON_WIDTH);
 
         // --- Layout: a row of buttons inside a column ---
         let buttons = NSStackView::stackViewWithViews(
             &NSArray::from_slice(&[
-                as_view(&reset_button),
-                as_view(&start_button),
-                as_view(&skip_button),
+                as_view(&**reset_button),
+                as_view(&**start_button),
+                as_view(&**skip_button),
             ]),
             mtm,
         );
+        buttons.setSpacing(8.0);
 
         let column = NSStackView::stackViewWithViews(
             &NSArray::from_slice(&[
-                as_view(&phase_label),
+                as_view(&phase_pill),
                 as_view(&countdown_label),
+                as_view(&progress_bar),
                 as_view(&progress_label),
                 &buttons,
             ]),
@@ -97,10 +111,12 @@ impl TimerWindow {
         );
         column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         column.setAlignment(NSLayoutAttribute::CenterX);
-        column.setSpacing(4.0);
-        column.setCustomSpacing_afterView(16.0, &progress_label);
+        column.setSpacing(10.0);
+        column.setCustomSpacing_afterView(2.0, &phase_pill);
+        column.setCustomSpacing_afterView(14.0, &countdown_label);
+        column.setCustomSpacing_afterView(20.0, &progress_label);
         column.setEdgeInsets(NSEdgeInsets {
-            top: PADDING,
+            top: TITLE_BAR_ROOM + 4.0,
             left: PADDING,
             bottom: PADDING,
             right: PADDING,
@@ -108,6 +124,11 @@ impl TimerWindow {
         column
             .widthAnchor()
             .constraintEqualToConstant(WINDOW_WIDTH)
+            .setActive(true);
+        // The bar stretches across the column, inside the padding.
+        progress_bar
+            .widthAnchor()
+            .constraintEqualToConstant(WINDOW_WIDTH - 2.0 * PADDING)
             .setActive(true);
 
         let window = empty_window(mtm);
@@ -122,8 +143,9 @@ impl TimerWindow {
 
         Self {
             window,
-            phase_label,
+            phase_pill,
             countdown_label,
+            progress_bar,
             progress_label,
             start_button,
         }
@@ -134,25 +156,41 @@ impl TimerWindow {
         self.window.makeKeyAndOrderFront(None);
     }
 
-    /// Updates all the text to match the timer.
+    /// Updates everything to match the timer.
     pub fn update(&self, timer: &PomodoroTimer, now: Duration) {
-        let phase_color = match timer.phase() {
-            Phase::Focus => NSColor::systemRedColor(),
-            Phase::ShortBreak => NSColor::systemBlueColor(),
-            Phase::LongBreak => NSColor::systemPurpleColor(),
-        };
-        set_text(&self.phase_label, labels::phase_name(timer.phase()));
-        self.phase_label.setTextColor(Some(&phase_color));
+        // Moss green for focus, citrus gold for breaks.
+        let colour = theme::phase_colour(timer.phase());
 
-        set_text(
-            &self.countdown_label,
-            &format_countdown(timer.remaining(now)),
+        self.phase_pill.set(
+            labels::phase_name(timer.phase()),
+            colour,
+            timer.is_running(),
         );
 
-        set_text(&self.progress_label, &labels::progress_text(timer));
+        // Big bold digits, pulled slightly closer together, as in Incline.
+        // This runs several times a second, so the text is only rebuilt when
+        // the time shown changes.
+        let countdown = NSString::from_str(&format_countdown(timer.remaining(now)));
+        if self.countdown_label.stringValue() != countdown {
+            self.countdown_label
+                .setAttributedStringValue(&theme::styled(
+                    &countdown.to_string(),
+                    &theme::font(Typeface::Mono, COUNTDOWN_FONT_SIZE, theme::BOLD),
+                    &Colour::Ink.ns(),
+                    -0.025 * COUNTDOWN_FONT_SIZE,
+                ));
+        }
+
+        self.progress_bar.set(timer.fraction_done(now), colour);
+        self.progress_label
+            .setStringValue(&NSString::from_str(&labels::progress_text(timer)));
 
         self.start_button
-            .setTitle(&NSString::from_str(labels::start_button_text(timer)));
+            .set_title(labels::start_button_text(timer));
+        self.start_button
+            .set_style(ButtonStyle::Filled(theme::phase_button_colour(
+                timer.phase(),
+            )));
     }
 }
 
@@ -161,8 +199,12 @@ impl TimerWindow {
 /// Creates a window with a title bar but nothing in it.
 fn empty_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     // Leaving out `Resizable` keeps the window at its fixed size.
-    let style =
-        NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable;
+    // `FullSizeContentView` lets the cream background run up behind the
+    // title bar, so the window looks like one card.
+    let style = NSWindowStyleMask::Titled
+        | NSWindowStyleMask::Closable
+        | NSWindowStyleMask::Miniaturizable
+        | NSWindowStyleMask::FullSizeContentView;
     // The size is a placeholder; it is set once the contents are known.
     let frame = NSRect::new(NSPoint::ZERO, NSSize::new(WINDOW_WIDTH, 200.0));
 
@@ -179,7 +221,15 @@ fn empty_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     // By default macOS destroys a window when it is closed. We keep it, so it
     // can be reopened. SAFETY: `TimerWindow` owns it and frees it normally.
     unsafe { window.setReleasedWhenClosed(false) };
+    // The title is still set, for the Window menu and Mission Control, but
+    // not shown, and the title bar takes the window's colour.
     window.setTitle(ns_string!("Sturdy+"));
+    window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+    window.setTitlebarAppearsTransparent(true);
+    window.setBackgroundColor(Some(&Colour::Canvas.ns()));
+    // With no visible title bar, let the window be dragged from anywhere
+    // that isn't a button.
+    window.setMovableByWindowBackground(true);
     window
 }
 
@@ -188,31 +238,8 @@ fn label(mtm: MainThreadMarker) -> Retained<NSTextField> {
     NSTextField::labelWithString(ns_string!(""), mtm)
 }
 
-/// Creates a button that calls `action` on `target` when clicked.
-fn button(
-    title: &str,
-    action: Sel,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSButton> {
-    // SAFETY: `target` has every action used in this file; see `new`.
-    unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(title),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    }
-}
-
 /// Labels and buttons are both kinds of view. A list needs all its items to
 /// be the same type, so this treats each one as a plain view.
 fn as_view<T: AsRef<NSView>>(item: &T) -> &NSView {
     item.as_ref()
-}
-
-/// Changes a label's text.
-fn set_text(label: &NSTextField, text: &str) {
-    label.setStringValue(&NSString::from_str(text));
 }

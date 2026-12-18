@@ -12,6 +12,7 @@
 #     Info.plist          the app's identity card (from assets/Info.plist)
 #     MacOS/sturdy-plus   the program built by `cargo build --release`
 #     Resources/AppIcon.icns
+#     Resources/Fonts/    the licences of the fonts built into the program
 #
 # It is signed "ad hoc", which needs no Apple Developer account. Macs with
 # Apple chips only run signed programs, and this lets macOS check the app
@@ -49,6 +50,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/sturdy-plus "$APP/Contents/MacOS/sturdy-plus"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The fonts themselves are inside the program, but their licence (the SIL
+# Open Font License) asks for a copy of it to go along with them.
+mkdir -p "$APP/Contents/Resources/Fonts"
+cp assets/fonts/*-OFL.txt "$APP/Contents/Resources/Fonts/"
 sed "s/__VERSION__/$VERSION/g" assets/Info.plist > "$APP/Contents/Info.plist"
 
 # "-" means ad hoc. `--options runtime` turns on the hardened runtime, extra
