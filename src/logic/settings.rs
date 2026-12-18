@@ -17,7 +17,10 @@ use crate::logic::timer::TimerConfig;
 
 /// The longest a phase can be: 24 hours. `timer.rs` has the same limit as a
 /// safety net, so change both together.
-const MAX_MINUTES: u32 = 24 * 60;
+pub const MAX_MINUTES: u32 = 24 * 60;
+/// The most focus sessions before a long break that the settings window
+/// offers. The file may say more; that still works.
+pub const MAX_SESSIONS: u32 = 12;
 
 /// Everything the user can change.
 // `derive` writes the JSON conversion for us. `serde(default)` fills in any
@@ -114,6 +117,15 @@ impl Default for Settings {
     }
 }
 
+/// Why an app couldn't be added to the hostile list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddAppError {
+    /// Part of macOS, such as Finder. See `PROTECTED_APPS`.
+    Protected,
+    /// It is on the list already.
+    AlreadyListed,
+}
+
 /// Whether an app must never be closed. The settings window uses this to
 /// refuse adding it.
 pub fn is_protected(bundle_id: &str) -> bool {
@@ -132,6 +144,29 @@ impl Settings {
                 .hostile_apps
                 .iter()
                 .any(|app| app.enabled && app.bundle_id.eq_ignore_ascii_case(bundle_id))
+    }
+
+    /// Whether an app is on the hostile list, switched on or not.
+    pub fn is_listed(&self, bundle_id: &str) -> bool {
+        self.hostile_apps
+            .iter()
+            .any(|app| app.bundle_id.eq_ignore_ascii_case(bundle_id))
+    }
+
+    /// Adds an app to the hostile list, switched on.
+    pub fn add_hostile_app(&mut self, name: &str, bundle_id: &str) -> Result<(), AddAppError> {
+        if is_protected(bundle_id) {
+            return Err(AddAppError::Protected);
+        }
+        if self.is_listed(bundle_id) {
+            return Err(AddAppError::AlreadyListed);
+        }
+        self.hostile_apps.push(HostileApp {
+            name: name.to_owned(),
+            bundle_id: bundle_id.to_owned(),
+            enabled: true,
+        });
+        Ok(())
     }
 
     /// The settings the timer needs, in the form it needs them.
@@ -185,7 +220,9 @@ impl Settings {
 
         // Write a temporary file first, then swap it in. If the app crashed
         // or the disk filled up half-way, the old settings would be intact.
-        let temporary = path.with_extension("json.tmp");
+        // The process number makes the name unique, so two copies of the app
+        // saving at once can't write into the same temporary file.
+        let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
         let mut file = File::create(&temporary)?;
         file.write_all(text.as_bytes())?;
         // Wait until the data is really on the disk, not just queued, so that
@@ -393,5 +430,26 @@ mod tests {
         assert_eq!(settings.chase_apps, ChaseApps::Always);
         assert!(!settings.is_hostile("com.hnc.Discord"));
         assert!(settings.is_hostile("com.example.game"));
+    }
+
+    #[test]
+    fn apps_can_be_added_once_unless_protected() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.add_hostile_app("Game", "com.example.game"), Ok(()));
+        assert!(settings.is_hostile("com.example.game"));
+        assert_eq!(
+            settings.add_hostile_app("Game again", "COM.EXAMPLE.GAME"),
+            Err(AddAppError::AlreadyListed)
+        );
+        assert_eq!(
+            settings.add_hostile_app("Discord", "com.hnc.Discord"),
+            Err(AddAppError::AlreadyListed)
+        );
+        assert_eq!(
+            settings.add_hostile_app("Finder", "com.apple.finder"),
+            Err(AddAppError::Protected)
+        );
+        // 3 defaults plus the one game.
+        assert_eq!(settings.hostile_apps.len(), 4);
     }
 }

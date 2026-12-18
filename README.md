@@ -5,8 +5,8 @@ when you open distracting apps. Written in Rust, with no login, no backend and
 no network access.
 
 **Status:** early development. The timer works, in a window and in the menu
-bar, and the pet wanders the screen and closes distracting apps. There is no
-settings window yet. The roadmap below shows what is finished.
+bar, the pet wanders the screen and closes distracting apps, and everything
+can be changed in Settings. The roadmap below shows what is finished.
 
 ## Running it
 
@@ -28,8 +28,12 @@ STURDY_FAST=1 cargo run
 
 ## Settings
 
-Until the settings window exists, you can change settings by editing this file
-and restarting the app. It is created the first time the app runs.
+Open **Settings…** from the Sturdy+ menu (Cmd+,) or from the menu bar
+countdown. Changes count straight away and are saved for next time.
+
+The settings are kept in a file, which can also be edited by hand while the
+app is closed. (If it is open, it may save over your edits.) The file is
+created the first time the app runs.
 
 ```bash
 open -e ~/Library/Application\ Support/Sturdy+/settings.json
@@ -39,21 +43,25 @@ open -e ~/Library/Application\ Support/Sturdy+/settings.json
   uses the default settings and leaves the file alone.
 - A misspelled setting name is ignored, so that setting keeps its default.
 - Lengths are kept between 1 minute and 24 hours, in whole minutes.
-- `"show_pet": false` keeps the pet away when the app starts. Hide Pet in the
-  menu bar only lasts until you restart the app.
+- "Show the pet" in Settings (`"show_pet"` in the file) is remembered. Hide
+  Pet in the menu bar only lasts until you restart the app.
 - A file made by an older version may be missing newer settings. You can add
   them yourself.
 - Deleting the file resets everything.
 
 ### Distracting apps
 
-When an app on the list comes to the front, the pet shakes and shouts
-"LOCK IN", runs to the app's close button and quits the app. Switch to
-something else before it gets there and it gives up.
+Add apps under **Distracting apps** in Settings, from the apps that are open
+or from your Applications folder. When an app on the list comes to the
+front, the pet shakes and shouts "LOCK IN", runs to the app's close button
+and quits the app. Switch to something else before it gets there and it
+gives up.
 
 > **Warning:** if the app doesn't quit within 1.5 seconds, for example because
 > it asks "Save changes?", it is force-quit and **unsaved work in it is lost**.
 > Only list apps you don't mind losing that way.
+
+In the settings file, the list looks like this:
 
 ```json
 "chase_apps": "during_focus",
@@ -97,7 +105,7 @@ scripts/     Helper scripts; draw_goose.py is where the goose can be edited
 - [x] Pet logic
 - [x] Pet on screen
 - [x] Chasing distracting apps
-- [ ] Settings window
+- [x] Settings window
 - [ ] Custom pet images
 - [ ] App bundle
 - [ ] Downloadable release

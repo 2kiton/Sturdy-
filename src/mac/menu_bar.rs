@@ -43,8 +43,8 @@ impl MenuBar {
     /// Adds the item to the menu bar.
     ///
     /// `target` is the object that receives menu clicks. It must have the
-    /// methods `startOrPause:`, `skipPhase:`, `resetPhase:`, `togglePet:` and
-    /// `showTimer:`.
+    /// methods `startOrPause:`, `skipPhase:`, `resetPhase:`, `togglePet:`,
+    /// `showTimer:` and `showSettings:`.
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> Self {
         // An item without an action can't be clicked, so macOS greys it out.
         let status_line = menu_item("", None, None, mtm);
@@ -72,6 +72,12 @@ impl MenuBar {
         menu.addItem(&menu_item(
             "Show Timer",
             Some(sel!(showTimer:)),
+            Some(target),
+            mtm,
+        ));
+        menu.addItem(&menu_item(
+            "Settings…",
+            Some(sel!(showSettings:)),
             Some(target),
             mtm,
         ));

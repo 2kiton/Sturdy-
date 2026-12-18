@@ -182,8 +182,6 @@ impl PomodoroTimer {
 
     /// Applies new settings. A phase already under way keeps its old length;
     /// one that hasn't started uses the new length straight away.
-    // TODO: remove this `allow` once the settings window uses it.
-    #[allow(dead_code)]
     pub fn set_config(&mut self, config: TimerConfig) {
         self.config = config;
     }

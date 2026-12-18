@@ -6,12 +6,13 @@
 //!   -> `refresh`, which updates the window and menu bar to match.
 //!
 //! It also decides when the pet chases the app in front (`update_hunt`),
-//! checking again whenever the user switches apps or the timer changes.
+//! checking again whenever the user switches apps or the timer changes, and
+//! puts changes from the Settings window into effect (`apply_settings`).
 
 use std::cell::{OnceCell, RefCell};
 use std::time::Duration;
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate};
@@ -22,6 +23,7 @@ use crate::logic::settings::{ChaseApps, Settings};
 use crate::logic::timer::{Phase, PomodoroTimer, TimerConfig};
 use crate::mac::menu_bar::MenuBar;
 use crate::mac::pet_controller::PetController;
+use crate::mac::settings_window::SettingsWindow;
 use crate::mac::ticker::Ticker;
 use crate::mac::timer_window::TimerWindow;
 use crate::mac::{app_watch, clock, files, main_menu, sound};
@@ -35,12 +37,15 @@ const COUNTDOWN_INTERVAL: f64 = 0.25;
 /// macOS only gives us shared access to this, so values that change are
 /// wrapped in a `RefCell`, which allows changing them safely.
 pub struct AppState {
-    settings: Settings,
+    /// Changed by the Settings window.
+    settings: RefCell<Settings>,
     timer: RefCell<PomodoroTimer>,
     /// These three are empty until macOS says the app has finished launching.
     window: OnceCell<TimerWindow>,
     menu_bar: OnceCell<MenuBar>,
     pet: OnceCell<Retained<PetController>>,
+    /// Built the first time it is opened.
+    settings_window: OnceCell<Retained<SettingsWindow>>,
     /// The repeating update. Only exists while the timer is running.
     ticker: RefCell<Option<Ticker>>,
 }
@@ -69,7 +74,7 @@ define_class!(
             self.ivars()
                 .pet
                 .get_or_init(|| PetController::new(self.mtm()))
-                .set_visible(self.ivars().settings.show_pet);
+                .set_visible(self.ivars().settings.borrow().show_pet);
             // SAFETY: `frontAppChanged:` is defined below and accepts a
             // notification. This delegate lives until the app quits.
             unsafe { app_watch::on_front_app_changed(self, sel!(frontAppChanged:)) };
@@ -136,6 +141,23 @@ define_class!(
             self.show_window();
         }
 
+        #[unsafe(method(showSettings:))]
+        fn show_settings(&self, _sender: Option<&AnyObject>) {
+            let window = self.ivars().settings_window.get_or_init(|| {
+                // The window holds a `Weak` link back, as this delegate
+                // owns the window. See `pet_controller.rs` for why.
+                let delegate = Weak::new(self);
+                let on_change = move |settings: &Settings| {
+                    if let Some(delegate) = delegate.load() {
+                        delegate.apply_settings(settings);
+                    }
+                };
+                let settings = self.ivars().settings.borrow().clone();
+                SettingsWindow::new(settings, on_change, self.mtm())
+            });
+            window.show();
+        }
+
         /// Lets the pet out or puts it away, until the app is restarted.
         #[unsafe(method(togglePet:))]
         fn toggle_pet(&self, _sender: Option<&AnyObject>) {
@@ -165,11 +187,12 @@ impl AppDelegate {
     fn new(settings: Settings, mtm: MainThreadMarker) -> Retained<Self> {
         let timer = PomodoroTimer::new(timer_config(&settings));
         let this = Self::alloc(mtm).set_ivars(AppState {
-            settings,
+            settings: RefCell::new(settings),
             timer: RefCell::new(timer),
             window: OnceCell::new(),
             menu_bar: OnceCell::new(),
             pet: OnceCell::new(),
+            settings_window: OnceCell::new(),
             ticker: RefCell::new(None),
         });
         // SAFETY: calls NSObject's normal `init`.
@@ -189,7 +212,7 @@ impl AppDelegate {
     fn end_phase_if_due(&self, now: Duration) -> bool {
         let ended = self.ivars().timer.borrow_mut().tick(now);
         if let Some(ended) = ended {
-            if self.ivars().settings.sound {
+            if self.ivars().settings.borrow().sound {
                 sound::play_phase_end(ended);
             }
             if let Some(pet) = self.ivars().pet.get() {
@@ -237,7 +260,7 @@ impl AppDelegate {
         let Some(pet) = self.ivars().pet.get() else {
             return;
         };
-        let settings = &self.ivars().settings;
+        let settings = self.ivars().settings.borrow();
         let allowed = match settings.chase_apps {
             ChaseApps::Always => true,
             ChaseApps::DuringFocus => {
@@ -247,7 +270,33 @@ impl AppDelegate {
         };
         let prey =
             app_watch::front_app().filter(|app| allowed && settings.is_hostile(&app.bundle_id));
+        drop(settings);
         pet.hunt(prey);
+    }
+
+    /// Saves new settings from the Settings window and puts them into effect.
+    fn apply_settings(&self, new: &Settings) {
+        if let Some(path) = files::settings_path()
+            && let Err(error) = new.save(&path)
+        {
+            eprintln!("Could not save settings to {path:?}: {error}");
+        }
+
+        let old = self.ivars().settings.replace(new.clone());
+        // A phase already under way keeps its length; see `set_config`.
+        self.ivars()
+            .timer
+            .borrow_mut()
+            .set_config(timer_config(new));
+        // Ticking "Show the pet" also lets it out now, and unticking puts it
+        // away, so the box always matches what is on screen.
+        if new.show_pet != old.show_pet
+            && let Some(pet) = self.ivars().pet.get()
+        {
+            pet.set_visible(new.show_pet);
+        }
+        // Also checks again whether the pet should chase the app in front.
+        self.refresh(clock::now());
     }
 }
 

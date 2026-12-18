@@ -18,6 +18,10 @@ pub fn install(app: &NSApplication, mtm: MainThreadMarker) {
 
     // The first menu is always the app's own menu.
     let app_menu = add_menu(&menu_bar, "Sturdy+", mtm);
+    // Settings is ours, not built in. Without a target, macOS passes it
+    // along until it reaches `app.rs`, which has `showSettings:`.
+    add_item(&app_menu, "Settings…", sel!(showSettings:), ",", mtm);
+    app_menu.addItem(&NSMenuItem::separatorItem(mtm));
     add_item(&app_menu, "Hide Sturdy+", sel!(hide:), "h", mtm);
     app_menu.addItem(&NSMenuItem::separatorItem(mtm));
     add_item(&app_menu, "Quit Sturdy+", sel!(terminate:), "q", mtm);
@@ -46,11 +50,11 @@ fn add_menu(menu_bar: &NSMenu, title: &str, mtm: MainThreadMarker) -> Retained<N
 
 /// Adds one command to a menu. `key` is the shortcut, used with Cmd.
 ///
-/// `action` is the name of a built-in macOS command. No target is set, so
-/// macOS passes it to whichever window or app can handle it.
+/// `action` is the name of a command. No target is set, so macOS passes it to
+/// whichever window or app can handle it.
 fn add_item(menu: &NSMenu, title: &str, action: Sel, key: &str, mtm: MainThreadMarker) {
-    // SAFETY: every action used above is a standard command that accepts
-    // the menu item as its sender.
+    // SAFETY: every action used above is a standard command, or one in
+    // `app.rs`, and accepts the menu item as its sender.
     let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
