@@ -6,7 +6,7 @@ open distracting apps. No account and no internet connection needed.
 ## Download
 
 Get the `.dmg` file from the
-[Releases page](https://github.com/2kiton/Sturdy-/releases). You need macOS 14
+[Releases page](https://github.com/2kiton/SturdyPlus/releases). You need macOS 14
 or later, on a Mac with an Apple or Intel chip.
 
 1. Open the .dmg and drag **Sturdy+** onto the **Applications** shortcut.
