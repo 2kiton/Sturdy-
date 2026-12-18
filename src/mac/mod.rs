@@ -7,6 +7,7 @@
 //! Each file added to this folder must also be listed here.
 
 pub mod app;
+mod app_watch;
 mod clock;
 mod files;
 mod labels;

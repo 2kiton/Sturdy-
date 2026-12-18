@@ -18,6 +18,9 @@ objc2 = "0.6"            # Talks to Objective-C, the language behind macOS apps.
 objc2-foundation = "0.3" # Apple's basics: text, lists, repeating timers.
 objc2-app-kit = "0.3"    # Apple's UI toolkit: windows, buttons, menus.
 libc = "0.2"             # Reads a system clock that keeps going during sleep.
+# Finds where other apps' windows are, so the pet knows where to run. Only
+# the window list part is switched on.
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow"] }
 
 # Saving settings. `serde` converts Rust data to and from other formats, and
 # `serde_json` teaches it the JSON format.

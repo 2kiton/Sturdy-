@@ -5,8 +5,8 @@ when you open distracting apps. Written in Rust, with no login, no backend and
 no network access.
 
 **Status:** early development. The timer works, in a window and in the menu
-bar, and the pet wanders around the screen. It doesn't chase apps yet. The
-roadmap below shows what is finished.
+bar, and the pet wanders the screen and closes distracting apps. There is no
+settings window yet. The roadmap below shows what is finished.
 
 ## Running it
 
@@ -45,6 +45,36 @@ open -e ~/Library/Application\ Support/Sturdy+/settings.json
   them yourself.
 - Deleting the file resets everything.
 
+### Distracting apps
+
+When an app on the list comes to the front, the pet shakes and shouts
+"LOCK IN", runs to the app's close button and quits the app. Switch to
+something else before it gets there and it gives up.
+
+> **Warning:** if the app doesn't quit within 1.5 seconds, for example because
+> it asks "Save changes?", it is force-quit and **unsaved work in it is lost**.
+> Only list apps you don't mind losing that way.
+
+```json
+"chase_apps": "during_focus",
+"hostile_apps": [
+  { "name": "Discord", "bundle_id": "com.hnc.Discord", "enabled": true },
+  { "name": "Steam", "bundle_id": "com.valvesoftware.steam", "enabled": true },
+  { "name": "Snapchat", "bundle_id": "com.toyopagroup.picaboo", "enabled": true }
+]
+```
+
+- `"chase_apps"` is `"during_focus"` (only while a focus session is running)
+  or `"always"` (whenever the pet is out, even with the timer stopped).
+- Apps are matched by their ID, not their name, so a different app with a
+  similar name is never closed. To find an app's ID, run
+  `osascript -e 'id of app "Discord"'`.
+- `"enabled": false` pauses an app without removing it.
+- Apps not on the list, such as web browsers, are always left alone. Finder,
+  the Dock and other parts of macOS are never closed, even if listed.
+- No permissions are needed: macOS lets any app see which app is in front and
+  where its windows are, and quit other apps running under your account.
+
 ## Project layout
 
 ```
@@ -66,7 +96,7 @@ scripts/     Helper scripts; draw_goose.py is where the goose can be edited
 - [x] Saved settings
 - [x] Pet logic
 - [x] Pet on screen
-- [ ] Chasing distracting apps
+- [x] Chasing distracting apps
 - [ ] Settings window
 - [ ] Custom pet images
 - [ ] App bundle

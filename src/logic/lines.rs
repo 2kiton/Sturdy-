@@ -11,6 +11,9 @@ use crate::logic::timer::{Phase, PhaseEnded};
 /// Said just before charging at a distracting app.
 pub const CHASE: &str = "LOCK IN";
 
+/// Said after closing a distracting app.
+pub const CAUGHT: &str = "Not on my watch.";
+
 /// Said when held for a moment.
 pub const HELD: &str = "Let me down!";
 

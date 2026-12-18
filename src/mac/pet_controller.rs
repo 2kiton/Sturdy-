@@ -4,7 +4,9 @@
 //!   -> `PetController` here -> `logic/pet.rs`
 //!   -> `redraw`, which moves the pet's window and speech bubble
 //!
-//! `app.rs` creates one of these and tells it what the timer is doing.
+//! `app.rs` creates one of these, tells it what the timer is doing, and
+//! which app to chase. The chase itself is run from here: aiming at the
+//! app's window, and closing the app on arrival, using `app_watch.rs`.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::time::Duration;
@@ -17,6 +19,7 @@ use objc2_foundation::{NSObject, NSTimer};
 use crate::logic::lines::{self, Mood};
 use crate::logic::pet::{PET_SIZE, Pet, Point, Pose};
 use crate::logic::timer::PhaseEnded;
+use crate::mac::app_watch::{self, OtherApp};
 use crate::mac::pet_panel::{MouseAction, PetPanel};
 use crate::mac::speech_bubble::SpeechBubble;
 use crate::mac::ticker::Ticker;
@@ -28,6 +31,11 @@ const MOVING_INTERVAL: f64 = 1.0 / 60.0;
 const IDLE_INTERVAL: f64 = 0.25;
 /// How long the pet's "Break time!" announcement stays up.
 const ANNOUNCEMENT_TIME: Duration = Duration::from_secs(5);
+/// How often to check where the chased app's window is during a chase, in
+/// case the user moves it. Looking it up costs a little, so not every frame.
+const AIM_INTERVAL: Duration = Duration::from_millis(500);
+/// How long the pet gloats after closing an app.
+const CAUGHT_LINE_TIME: Duration = Duration::from_secs(3);
 
 pub struct PetState {
     pet: RefCell<Pet>,
@@ -42,6 +50,13 @@ pub struct PetState {
     shown: Cell<Option<Pose>>,
     /// Where on the pet the mouse grabbed it, from its bottom-left corner.
     grabbed_at: Cell<Point>,
+    /// The app being chased, if any.
+    prey: RefCell<Option<OtherApp>>,
+    /// When to look for the prey's window again.
+    next_aim: Cell<Duration>,
+    /// The process number of the last app caught. It is left alone while it
+    /// closes, which can take a moment, rather than being chased again.
+    caught: Cell<Option<libc::pid_t>>,
 }
 
 define_class!(
@@ -56,9 +71,13 @@ define_class!(
         /// Called repeatedly by the ticker while the pet is visible.
         #[unsafe(method(tick:))]
         fn tick(&self, _timer: &NSTimer) {
-            // TODO: `update` returns true when the pet catches an app. That is
-            // used once the pet chases apps.
-            self.ivars().pet.borrow_mut().update(clock::now());
+            let now = clock::now();
+            let arrived = self.ivars().pet.borrow_mut().update(now);
+            if arrived {
+                self.catch_prey();
+            } else if now >= self.ivars().next_aim.get() {
+                self.aim(); // Does nothing when not chasing.
+            }
             self.redraw();
         }
     }
@@ -75,6 +94,9 @@ impl PetController {
             ticker: RefCell::new(None),
             shown: Cell::new(None),
             grabbed_at: Cell::new(Point { x: 0.0, y: 0.0 }),
+            prey: RefCell::new(None),
+            next_aim: Cell::new(Duration::ZERO),
+            caught: Cell::new(None),
         });
         // SAFETY: calls NSObject's normal `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -112,7 +134,14 @@ impl PetController {
             self.panel().show();
         } else {
             *state.ticker.borrow_mut() = None;
-            state.pet.borrow_mut().put_down(now);
+            {
+                let mut pet = state.pet.borrow_mut();
+                pet.put_down(now);
+                // A hidden pet can't chase. `app.rs` starts it again if
+                // needed once the pet is back.
+                pet.cancel_chase(now);
+            }
+            state.prey.replace(None);
             state.shown.set(None);
             self.panel().hide();
             state.bubble.hide();
@@ -133,14 +162,44 @@ impl PetController {
         self.redraw();
     }
 
+    /// Sets which app to chase, or `None` to call the chase off.
+    ///
+    /// Safe to call often: nothing changes if it is the same app as before.
+    /// Ignored while the pet is hidden.
+    pub fn hunt(&self, prey: Option<OtherApp>) {
+        let state = self.ivars();
+        let prey = prey.filter(|_| self.is_visible());
+        let pid = prey.as_ref().map(OtherApp::pid);
+        let chasing = state.prey.borrow().as_ref().map(OtherApp::pid);
+        if pid == chasing {
+            return;
+        }
+        if pid.is_some() && pid == state.caught.get() {
+            return; // Already closing. Give it a moment.
+        }
+        // The user moved on, so the next visit to that app counts again.
+        state.caught.set(None);
+
+        match prey {
+            Some(prey) => {
+                // A new chase, or a switch from one distracting app to another.
+                state.prey.replace(Some(prey));
+                self.aim();
+            }
+            None => {
+                state.prey.replace(None);
+                state.pet.borrow_mut().cancel_chase(clock::now());
+            }
+        }
+        self.redraw();
+    }
+
     /// Call when a display is added, removed or resized.
     pub fn screens_changed(&self) {
         let area = screens::area_at(self.middle(), self.mtm());
-        {
-            let mut pet = self.ivars().pet.borrow_mut();
-            pet.cancel_chase(clock::now());
-            pet.set_area(area);
-        }
+        self.ivars().pet.borrow_mut().set_area(area);
+        // The chased window may be on another display now.
+        self.aim();
         // macOS may have moved the windows itself, so place them again even if
         // the pet hasn't moved.
         self.ivars().shown.set(None);
@@ -160,6 +219,45 @@ impl PetController {
             x: corner.x + PET_SIZE / 2.0,
             y: corner.y + PET_SIZE / 2.0,
         }
+    }
+
+    /// Points the pet at the prey's close button, starting a chase or
+    /// updating where it runs to. Does nothing if there is no prey.
+    fn aim(&self) {
+        let state = self.ivars();
+        let Some(prey) = &*state.prey.borrow() else {
+            return;
+        };
+        let mtm = self.mtm();
+        // If the app has no window open, the pet goes for the top-left corner
+        // of the main display instead, where the app's name is in the menu bar.
+        let target = app_watch::close_button(prey, mtm).unwrap_or_else(|| {
+            let main = screens::area_at(Point { x: 0.0, y: 0.0 }, mtm);
+            Point {
+                x: main.x,
+                y: main.y + main.height,
+            }
+        });
+        let now = clock::now();
+        state
+            .pet
+            .borrow_mut()
+            .chase(target, screens::area_at(target, mtm), now);
+        state.next_aim.set(now + AIM_INTERVAL);
+    }
+
+    /// The pet reached the prey: close the app.
+    fn catch_prey(&self) {
+        let state = self.ivars();
+        let Some(prey) = state.prey.take() else {
+            return;
+        };
+        app_watch::quit(&prey, self.mtm());
+        state.caught.set(Some(prey.pid()));
+        state
+            .pet
+            .borrow_mut()
+            .say(lines::CAUGHT, CAUGHT_LINE_TIME, clock::now());
     }
 
     fn handle_mouse(&self, action: MouseAction) {

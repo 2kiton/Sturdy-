@@ -4,6 +4,9 @@
 //!   button in `timer_window.rs`, or menu item in `menu_bar.rs`
 //!   -> `AppDelegate` here -> `logic/timer.rs`
 //!   -> `refresh`, which updates the window and menu bar to match.
+//!
+//! It also decides when the pet chases the app in front (`update_hunt`),
+//! checking again whenever the user switches apps or the timer changes.
 
 use std::cell::{OnceCell, RefCell};
 use std::time::Duration;
@@ -15,13 +18,13 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationD
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSTimer};
 
 use crate::logic::lines::Mood;
-use crate::logic::settings::Settings;
+use crate::logic::settings::{ChaseApps, Settings};
 use crate::logic::timer::{Phase, PomodoroTimer, TimerConfig};
 use crate::mac::menu_bar::MenuBar;
 use crate::mac::pet_controller::PetController;
 use crate::mac::ticker::Ticker;
 use crate::mac::timer_window::TimerWindow;
-use crate::mac::{clock, files, main_menu, sound};
+use crate::mac::{app_watch, clock, files, main_menu, sound};
 
 /// Seconds between updates of the countdown. Shorter than a second so the
 /// display never visibly skips a number.
@@ -67,6 +70,9 @@ define_class!(
                 .pet
                 .get_or_init(|| PetController::new(self.mtm()))
                 .set_visible(self.ivars().settings.show_pet);
+            // SAFETY: `frontAppChanged:` is defined below and accepts a
+            // notification. This delegate lives until the app quits.
+            unsafe { app_watch::on_front_app_changed(self, sel!(frontAppChanged:)) };
             self.refresh(clock::now());
             self.show_window();
         }
@@ -139,6 +145,12 @@ define_class!(
             self.refresh(clock::now());
         }
 
+        /// The user switched to another app, which might be a distracting one.
+        #[unsafe(method(frontAppChanged:))]
+        fn front_app_changed(&self, _notification: &NSNotification) {
+            self.update_hunt();
+        }
+
         /// Called by `ticker.rs` four times a second while the timer runs.
         #[unsafe(method(update:))]
         fn update(&self, _timer: &NSTimer) {
@@ -205,6 +217,8 @@ impl AppDelegate {
                 Phase::ShortBreak | Phase::LongBreak => Mood::Resting,
             });
         }
+        // Starting or pausing the timer can change whether the pet may chase.
+        self.update_hunt();
 
         // Only keep updating while there is a countdown to show.
         let mut ticker = self.ivars().ticker.borrow_mut();
@@ -215,6 +229,25 @@ impl AppDelegate {
             let countdown = unsafe { Ticker::start(self, sel!(update:), COUNTDOWN_INTERVAL) };
             *ticker = Some(countdown.keep_punctual("Pomodoro countdown is running"));
         }
+    }
+
+    /// Sends the pet after the app in front if it is on the hostile list
+    /// and chasing is allowed right now. Otherwise calls any chase off.
+    fn update_hunt(&self) {
+        let Some(pet) = self.ivars().pet.get() else {
+            return;
+        };
+        let settings = &self.ivars().settings;
+        let allowed = match settings.chase_apps {
+            ChaseApps::Always => true,
+            ChaseApps::DuringFocus => {
+                let timer = self.ivars().timer.borrow();
+                timer.phase() == Phase::Focus && timer.is_running()
+            }
+        };
+        let prey =
+            app_watch::front_app().filter(|app| allowed && settings.is_hostile(&app.bundle_id));
+        pet.hunt(prey);
     }
 }
 

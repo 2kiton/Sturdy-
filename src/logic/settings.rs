@@ -36,11 +36,65 @@ pub struct Settings {
     pub sound: bool,
     /// Whether the pet comes out when the app starts.
     pub show_pet: bool,
+    /// When the pet goes after the apps in `hostile_apps`.
+    pub chase_apps: ChaseApps,
+    /// The apps the pet closes. Anything not listed is left alone.
+    pub hostile_apps: Vec<HostileApp>,
 }
 
+/// When the pet chases distracting apps.
+// In the file these are written "during_focus" and "always".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChaseApps {
+    /// Only while a focus session is running, so breaks are left alone.
+    DuringFocus,
+    /// Whenever the pet is out, even with the timer stopped.
+    Always,
+}
+
+/// An app the pet closes when it comes to the front.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostileApp {
+    /// Shown in the settings window.
+    pub name: String,
+    /// The app's unique ID, such as "com.hnc.Discord". Matching on this
+    /// rather than the name means a different app with a similar name is
+    /// never closed by mistake.
+    pub bundle_id: String,
+    /// Lets an app be paused without removing it from the list. If left out
+    /// of the file, it counts as on.
+    #[serde(default = "switched_on")]
+    pub enabled: bool,
+}
+
+fn switched_on() -> bool {
+    true
+}
+
+/// Apps the pet never closes, even if someone adds them to the file by
+/// hand: closing these would break the desktop or log the user out.
+const PROTECTED_APPS: [&str; 9] = [
+    "com.apple.finder",
+    "com.apple.dock",
+    "com.apple.loginwindow",
+    "com.apple.systemuiserver",
+    "com.apple.controlcenter",
+    "com.apple.notificationcenterui",
+    "com.apple.WindowManager",
+    "com.apple.Spotlight",
+    "com.apple.SecurityAgent", // Password prompts.
+];
+
 impl Default for Settings {
-    /// The classic pomodoro lengths, with the sound and pet on.
+    /// The classic pomodoro lengths, with the sound and pet on, and the pet
+    /// after Discord, Steam and Snapchat during focus sessions.
     fn default() -> Self {
+        let app = |name: &str, bundle_id: &str| HostileApp {
+            name: name.to_owned(),
+            bundle_id: bundle_id.to_owned(),
+            enabled: true,
+        };
         Self {
             focus_minutes: 25,
             short_break_minutes: 5,
@@ -49,11 +103,37 @@ impl Default for Settings {
             auto_start: false,
             sound: true,
             show_pet: true,
+            chase_apps: ChaseApps::DuringFocus,
+            hostile_apps: vec![
+                app("Discord", "com.hnc.Discord"),
+                app("Steam", "com.valvesoftware.steam"),
+                // The iPhone app, which runs on Macs with Apple chips.
+                app("Snapchat", "com.toyopagroup.picaboo"),
+            ],
         }
     }
 }
 
+/// Whether an app must never be closed. The settings window uses this to
+/// refuse adding it.
+pub fn is_protected(bundle_id: &str) -> bool {
+    PROTECTED_APPS
+        .iter()
+        .any(|protected| protected.eq_ignore_ascii_case(bundle_id))
+}
+
 impl Settings {
+    /// Whether the pet should close this app: it is listed, switched on, and
+    /// not one of the protected apps.
+    pub fn is_hostile(&self, bundle_id: &str) -> bool {
+        // App IDs are not case-sensitive on macOS.
+        !is_protected(bundle_id)
+            && self
+                .hostile_apps
+                .iter()
+                .any(|app| app.enabled && app.bundle_id.eq_ignore_ascii_case(bundle_id))
+    }
+
     /// The settings the timer needs, in the form it needs them.
     ///
     /// Someone may have typed 0 or a huge number into the file, so each
@@ -154,6 +234,7 @@ mod tests {
         let settings = Settings::default();
         assert!(settings.sound);
         assert!(settings.show_pet);
+        assert_eq!(settings.chase_apps, ChaseApps::DuringFocus);
         assert_eq!(
             settings.timer_config(),
             TimerConfig {
@@ -187,6 +268,12 @@ mod tests {
             auto_start: true,
             sound: false,
             show_pet: false,
+            chase_apps: ChaseApps::Always,
+            hostile_apps: vec![HostileApp {
+                name: "Example".to_owned(),
+                bundle_id: "com.example.game".to_owned(),
+                enabled: false,
+            }],
         };
         // Saving twice checks that an existing file can be replaced.
         Settings::default().save(&path).unwrap();
@@ -252,5 +339,59 @@ mod tests {
         assert_eq!(config.focus, minutes(1));
         assert_eq!(config.short_break, minutes(24 * 60));
         assert_eq!(config.sessions_before_long_break, 1);
+    }
+
+    #[test]
+    fn only_listed_apps_that_are_switched_on_are_hostile() {
+        let mut settings = Settings::default();
+        assert!(settings.is_hostile("com.hnc.Discord"));
+        assert!(settings.is_hostile("com.valvesoftware.steam"));
+        // Upper and lower case don't matter.
+        assert!(settings.is_hostile("COM.HNC.DISCORD"));
+        // Browsers and anything else unlisted are left alone, including apps
+        // whose ID merely starts the same.
+        assert!(!settings.is_hostile("com.apple.Safari"));
+        assert!(!settings.is_hostile("com.google.Chrome"));
+        assert!(!settings.is_hostile("com.hnc.Discord.helper"));
+        assert!(!settings.is_hostile(""));
+
+        settings.hostile_apps[0].enabled = false;
+        assert!(!settings.is_hostile("com.hnc.Discord"));
+    }
+
+    #[test]
+    fn protected_apps_are_never_hostile_even_if_listed() {
+        let mut settings = Settings::default();
+        for bundle_id in ["com.apple.finder", "com.apple.Finder", "com.apple.dock"] {
+            settings.hostile_apps.push(HostileApp {
+                name: "Oops".to_owned(),
+                bundle_id: bundle_id.to_owned(),
+                enabled: true,
+            });
+            assert!(is_protected(bundle_id));
+            assert!(!settings.is_hostile(bundle_id));
+        }
+    }
+
+    #[test]
+    fn hand_written_app_lists_are_understood() {
+        let folder = TestFolder::new("hand-written-apps");
+        let path = folder.settings_file();
+        // `enabled` is left out of the second app, so it counts as on.
+        fs::write(
+            &path,
+            r#"{
+                "chase_apps": "always",
+                "hostile_apps": [
+                    { "name": "Discord", "bundle_id": "com.hnc.Discord", "enabled": false },
+                    { "name": "Game", "bundle_id": "com.example.game" }
+                ]
+            }"#,
+        )
+        .unwrap();
+        let settings = Settings::load_or_create(&path);
+        assert_eq!(settings.chase_apps, ChaseApps::Always);
+        assert!(!settings.is_hostile("com.hnc.Discord"));
+        assert!(settings.is_hostile("com.example.game"));
     }
 }
