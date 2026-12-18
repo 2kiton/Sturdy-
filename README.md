@@ -57,8 +57,9 @@ picture in `assets/pet.png`.
 
 The colours and fonts follow Incline: cream and moss green, or deep green
 in Dark Mode, which the app follows by itself. Focus is shown in green and
-breaks in gold. The fonts are built into the app, so nothing needs
-installing:
+breaks in gold. The pet speaks in a square, pixel-style bubble that
+rises gently into place (unless Reduce Motion is on). The fonts are built
+into the app, so nothing needs installing:
 
 - [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) for headings
 - [Inter](https://github.com/rsms/inter) for text

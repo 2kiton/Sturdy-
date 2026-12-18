@@ -1,35 +1,58 @@
-//! The speech bubble that floats above the pet.
+//! The speech bubble that floats above the pet, in Incline's style: square
+//! corners, a thick border, a stepped "pixel" tail, typewriter-style words
+//! and a soft shadow. It rises gently into place as it appears.
 //!
 //! It is a separate window because it changes size with the words, and so that
 //! clicks always pass through it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSFont, NSFontWeightSemibold, NSPanel, NSTextField, NSView,
+    NSAccessibilityStaticTextRole, NSAnimatablePropertyContainer, NSAnimationContext,
+    NSAttributedStringNSStringDrawing, NSBezierPath, NSColor, NSGraphicsContext, NSPanel, NSShadow,
+    NSView, NSWorkspace,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, ns_string};
+use objc2_foundation::{NSAttributedString, NSPoint, NSRect, NSSize, NSString};
 
 use crate::logic::pet::{Area, PET_SIZE, Point};
 use crate::mac::overlay;
+use crate::mac::theme::{self, Colour, Typeface};
 
 // All sizes are in points.
 const FONT_SIZE: f64 = 12.0;
-/// Space between the words and the edge of the bubble.
-const PADDING_X: f64 = 10.0;
-const PADDING_Y: f64 = 7.0;
-const CORNER_RADIUS: f64 = 6.0;
+/// Space between the words and the outside of the border.
+const PADDING_X: f64 = 12.0;
+const PADDING_Y: f64 = 8.0;
 const BORDER_WIDTH: f64 = 2.0;
-/// The little triangle that points at the pet.
-const TAIL_HEIGHT: f64 = 7.0;
-const TAIL_HALF_WIDTH: f64 = 6.0;
+/// The tail is two steps, like pixel art: a wide one under the bubble, then
+/// a narrow one that points at the pet. Each step is this tall.
+const STEP_HEIGHT: f64 = 4.0;
+const TAIL_HEIGHT: f64 = 2.0 * STEP_HEIGHT;
+/// Half the width of the wide step and of the narrow one.
+const TAIL_HALF_WIDTH: f64 = 8.0;
+const TIP_HALF_WIDTH: f64 = 4.0;
+/// The least space between the tail and the bubble's corners.
+const TAIL_EDGE_GAP: f64 = 4.0;
+
+// The soft shadow under the bubble. The window is bigger than the bubble by
+// the margins, so the shadow has room to fade out.
+const SHADOW_BLUR: f64 = 14.0;
+const SHADOW_DROP: f64 = 6.0;
+const SHADOW_STRENGTH: f64 = 0.16;
+const MARGIN_SIDE: f64 = 16.0;
+const MARGIN_TOP: f64 = 10.0;
+const MARGIN_BOTTOM: f64 = 22.0;
+
+/// As it appears, the bubble fades in while rising this far...
+const RISE: f64 = 6.0;
+/// ...over this many seconds.
+const RISE_SECONDS: f64 = 0.35;
 
 pub struct SpeechBubble {
     panel: Retained<NSPanel>,
     view: Retained<BubbleView>,
-    label: Retained<NSTextField>,
     /// What it says now. `None` means it is hidden.
     text: Cell<Option<&'static str>>,
 }
@@ -37,25 +60,16 @@ pub struct SpeechBubble {
 impl SpeechBubble {
     /// Creates the bubble, hidden.
     pub fn new(mtm: MainThreadMarker) -> Self {
-        let label = NSTextField::labelWithString(ns_string!(""), mtm);
-        // SAFETY: a constant provided by macOS.
-        let weight = unsafe { NSFontWeightSemibold };
-        label.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-            FONT_SIZE, weight,
-        )));
-        // The bubble is always white, so the words must be dark even in dark
-        // mode.
-        label.setTextColor(Some(&ink()));
-
         let view = BubbleView::new(mtm);
-        view.addSubview(&label);
-        let panel = overlay::new(&view, mtm);
+        // The bubble moves inside this plain holder as it rises.
+        let holder = NSView::new(mtm);
+        holder.addSubview(&view);
+        let panel = overlay::new(&holder, mtm);
         panel.setIgnoresMouseEvents(true);
 
         Self {
             panel,
             view,
-            label,
             text: Cell::new(None),
         }
     }
@@ -76,33 +90,67 @@ impl SpeechBubble {
         };
         let changed = self.text.replace(Some(text)) != Some(text);
         if changed {
-            self.label.setStringValue(&NSString::from_str(text));
-            self.label.sizeToFit();
+            self.view.set_words(text);
         }
 
-        let words = self.label.frame().size;
+        let words = self.view.words_size();
         let size = NSSize::new(
             words.width + 2.0 * PADDING_X,
             words.height + 2.0 * PADDING_Y + TAIL_HEIGHT,
         );
         let place = place(size, pet, area);
 
-        self.panel
-            .setFrame_display(NSRect::new(place.origin, size), false);
-        if self.view.ivars().replace(place.tail) != place.tail || changed {
-            // The tail takes up space at the bottom, or at the top if the
-            // bubble is under the pet.
-            let y = if place.tail.points_down {
-                PADDING_Y + TAIL_HEIGHT
-            } else {
-                PADDING_Y
-            };
-            self.label.setFrameOrigin(NSPoint::new(PADDING_X, y));
+        // The window is the bubble plus room for its shadow, and room below
+        // for the rise.
+        let frame = NSRect::new(
+            NSPoint::new(
+                place.origin.x - MARGIN_SIDE,
+                place.origin.y - MARGIN_BOTTOM - RISE,
+            ),
+            NSSize::new(
+                size.width + 2.0 * MARGIN_SIDE,
+                size.height + MARGIN_TOP + MARGIN_BOTTOM + RISE,
+            ),
+        );
+        self.panel.setFrame_display(frame, false);
+        let view_size = NSSize::new(
+            size.width + 2.0 * MARGIN_SIDE,
+            size.height + MARGIN_TOP + MARGIN_BOTTOM,
+        );
+        if self.view.frame().size != view_size {
+            self.view.setFrameSize(view_size);
+        }
+        if self.view.ivars().tail.replace(place.tail) != place.tail || changed {
             self.view.setNeedsDisplay(true);
         }
         if changed {
+            self.rise();
             self.panel.orderFrontRegardless();
         }
+    }
+
+    /// Fades the bubble in while it rises into place. Core Animation runs
+    /// this by itself, smoothly, however often `update` is called.
+    fn rise(&self) {
+        let view = &self.view;
+        let resting = NSPoint::new(0.0, RISE);
+        // "Reduce motion" in System Settings > Accessibility > Display.
+        let reduce_motion = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        if reduce_motion {
+            view.setFrameOrigin(resting);
+            view.setAlphaValue(1.0);
+            return;
+        }
+        // Start low and see-through...
+        view.setFrameOrigin(NSPoint::ZERO);
+        view.setAlphaValue(0.0);
+        // ...then glide to the resting place.
+        NSAnimationContext::beginGrouping();
+        NSAnimationContext::currentContext().setDuration(RISE_SECONDS);
+        let animator = view.animator();
+        animator.setFrameOrigin(resting);
+        animator.setAlphaValue(1.0);
+        NSAnimationContext::endGrouping();
     }
 }
 
@@ -126,7 +174,12 @@ fn place(size: NSSize, pet: Point, area: Area) -> Place {
 
     // Centred on the pet, but moved sideways if that would leave the screen.
     let furthest_right = (area.x + area.width - size.width).max(area.x);
-    let x = (pet_middle - size.width / 2.0).clamp(area.x, furthest_right);
+    // Everything is rounded to whole points, so the square edges of the
+    // border and the stepped tail land on whole pixels and stay crisp. (The
+    // pet itself moves in fractions of a point.)
+    let x = (pet_middle - size.width / 2.0)
+        .clamp(area.x, furthest_right)
+        .round();
 
     // Above the pet, or below it if there is no room.
     let above = pet.y + PET_SIZE;
@@ -135,12 +188,15 @@ fn place(size: NSSize, pet: Point, area: Area) -> Place {
         above
     } else {
         pet.y - size.height
-    };
+    }
+    .round();
 
-    // The tail still points at the pet, but stays clear of the round corners.
-    let margin = CORNER_RADIUS + TAIL_HALF_WIDTH;
+    // The tail still points at the pet, but stays clear of the corners.
+    let margin = TAIL_HALF_WIDTH + TAIL_EDGE_GAP;
     let tail = Tail {
-        x: (pet_middle - x).clamp(margin, (size.width - margin).max(margin)),
+        x: (pet_middle - x)
+            .clamp(margin, (size.width - margin).max(margin))
+            .round(),
         points_down,
     };
     Place {
@@ -149,83 +205,173 @@ fn place(size: NSSize, pet: Point, area: Area) -> Place {
     }
 }
 
-/// The dark colour used for the border and words: a soft near-black.
-fn ink() -> Retained<NSColor> {
-    NSColor::colorWithSRGBRed_green_blue_alpha(0.17, 0.16, 0.2, 1.0)
+pub struct BubbleState {
+    tail: Cell<Tail>,
+    /// The words, already in their font and colour.
+    words: RefCell<Retained<NSAttributedString>>,
 }
 
 define_class!(
-    /// Draws the bubble's shape behind the words.
+    /// Draws the bubble: its shadow, border, tail and words.
     // SAFETY: NSView allows subclasses, and this one has no custom clean-up
     // code.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Cell<Tail>]
+    #[ivars = BubbleState]
     struct BubbleView;
 
     impl BubbleView {
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             let size = self.bounds().size;
-            let tail = self.ivars().get();
-
-            // Lines are drawn centred on their path, so move in by half the
-            // border to stop it being cut off at the window's edge.
-            let inset = BORDER_WIDTH / 2.0;
-            let body_bottom = if tail.points_down { TAIL_HEIGHT } else { 0.0 };
-            let body = NSRect::new(
-                NSPoint::new(inset, body_bottom + inset),
+            // The bubble itself, inside the shadow margins.
+            let bubble = NSRect::new(
+                NSPoint::new(MARGIN_SIDE, MARGIN_BOTTOM),
                 NSSize::new(
-                    size.width - BORDER_WIDTH,
-                    size.height - TAIL_HEIGHT - BORDER_WIDTH,
+                    size.width - 2.0 * MARGIN_SIDE,
+                    size.height - MARGIN_TOP - MARGIN_BOTTOM,
                 ),
             );
+            let tail = self.ivars().tail.get();
+            let (outside, inside) = shapes(bubble, tail);
 
-            // `base` is the edge the tail grows from, and `tip` its point.
-            let (base, tip) = if tail.points_down {
-                (TAIL_HEIGHT + inset, inset)
+            // The outside shape, in the border colour, casting the shadow.
+            NSGraphicsContext::saveGraphicsState_class();
+            let shadow = NSShadow::new();
+            shadow.setShadowBlurRadius(SHADOW_BLUR);
+            shadow.setShadowOffset(NSSize::new(0.0, -SHADOW_DROP));
+            shadow.setShadowColor(Some(&NSColor::colorWithWhite_alpha(0.0, SHADOW_STRENGTH)));
+            shadow.set();
+            Colour::Line.ns().setFill();
+            outside.fill();
+            NSGraphicsContext::restoreGraphicsState_class();
+
+            // The inside, in the card colour, leaving the border showing.
+            Colour::Surface.ns().setFill();
+            inside.fill();
+
+            let body_bottom = if tail.points_down {
+                bubble.origin.y + TAIL_HEIGHT
             } else {
-                (size.height - TAIL_HEIGHT - inset, size.height - inset)
+                bubble.origin.y
             };
-            let triangle = NSBezierPath::bezierPath();
-            triangle.moveToPoint(NSPoint::new(tail.x - TAIL_HALF_WIDTH, base));
-            triangle.lineToPoint(NSPoint::new(tail.x, tip));
-            triangle.lineToPoint(NSPoint::new(tail.x + TAIL_HALF_WIDTH, base));
+            self.ivars().words.borrow().drawAtPoint(NSPoint::new(
+                bubble.origin.x + PADDING_X,
+                body_bottom + PADDING_Y,
+            ));
+        }
 
-            let rectangle = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                body,
-                CORNER_RADIUS,
-                CORNER_RADIUS,
-            );
+        // --- For VoiceOver, which can't see what drawRect draws ---
 
-            ink().setStroke();
-            NSColor::whiteColor().setFill();
-            for shape in [&rectangle, &triangle] {
-                shape.setLineWidth(BORDER_WIDTH);
-                shape.fill();
-                shape.stroke();
-            }
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            true
+        }
 
-            // The border now runs between the body and the tail. Paint over it
-            // so they look like one shape.
-            let seam = NSRect::new(
-                NSPoint::new(tail.x - TAIL_HALF_WIDTH + BORDER_WIDTH, base - inset),
-                NSSize::new(2.0 * (TAIL_HALF_WIDTH - BORDER_WIDTH), BORDER_WIDTH),
-            );
-            NSBezierPath::fillRect(seam);
+        #[unsafe(method_id(accessibilityRole))]
+        fn accessibility_role(&self) -> Option<Retained<NSString>> {
+            // SAFETY: a constant provided by macOS.
+            Some(unsafe { NSAccessibilityStaticTextRole }.retain())
+        }
+
+        #[unsafe(method_id(accessibilityLabel))]
+        fn accessibility_label(&self) -> Option<Retained<NSString>> {
+            Some(self.ivars().words.borrow().string())
         }
     }
 );
 
 impl BubbleView {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Cell::new(Tail {
-            x: 0.0,
-            points_down: true,
-        }));
+        let this = Self::alloc(mtm).set_ivars(BubbleState {
+            tail: Cell::new(Tail {
+                x: 0.0,
+                points_down: true,
+            }),
+            words: RefCell::new(styled_words("")),
+        });
         // SAFETY: this is NSView's normal way to be created.
-        unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] }
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        // Drawn into its own layer, which Core Animation can move and fade
+        // smoothly for the rise.
+        this.setWantsLayer(true);
+        this
     }
+
+    fn set_words(&self, text: &str) {
+        self.ivars().words.replace(styled_words(text));
+    }
+
+    fn words_size(&self) -> NSSize {
+        let size = self.ivars().words.borrow().size();
+        NSSize::new(size.width.ceil(), size.height.ceil())
+    }
+}
+
+/// The words in JetBrains Mono, in the main text colour.
+fn styled_words(text: &str) -> Retained<NSAttributedString> {
+    theme::styled(
+        text,
+        &theme::font(Typeface::Mono, FONT_SIZE, theme::SEMIBOLD),
+        &Colour::Ink.ns(),
+        0.0,
+    )
+}
+
+/// The bubble's outline and its inside, each made of rectangles: the body,
+/// the wide step and the narrow step. The inside is the outline moved in by
+/// the border's width, so filling one over the other leaves the border.
+fn shapes(bubble: NSRect, tail: Tail) -> (Retained<NSBezierPath>, Retained<NSBezierPath>) {
+    let (width, height) = (bubble.size.width, bubble.size.height);
+    let x = tail.x;
+    let b = BORDER_WIDTH;
+    // Rectangles as (left, bottom, right, top), measured up from the tip of
+    // the tail, as if the tail pointed down.
+    let outside = [
+        (0.0, TAIL_HEIGHT, width, height),
+        (
+            x - TAIL_HALF_WIDTH,
+            STEP_HEIGHT,
+            x + TAIL_HALF_WIDTH,
+            TAIL_HEIGHT,
+        ),
+        (x - TIP_HALF_WIDTH, 0.0, x + TIP_HALF_WIDTH, STEP_HEIGHT),
+    ];
+    // Each inner step reaches up into the one above, so they join up.
+    let inside = [
+        (b, TAIL_HEIGHT + b, width - b, height - b),
+        (
+            x - TAIL_HALF_WIDTH + b,
+            STEP_HEIGHT + b,
+            x + TAIL_HALF_WIDTH - b,
+            TAIL_HEIGHT + b,
+        ),
+        (
+            x - TIP_HALF_WIDTH + b,
+            b,
+            x + TIP_HALF_WIDTH - b,
+            STEP_HEIGHT + b,
+        ),
+    ];
+
+    let path = |rects: [(f64, f64, f64, f64); 3]| {
+        let path = NSBezierPath::bezierPath();
+        for (left, bottom, right, top) in rects {
+            // When the bubble is under the pet, the tail points up: flip
+            // the shape upside down.
+            let (bottom, top) = if tail.points_down {
+                (bottom, top)
+            } else {
+                (height - top, height - bottom)
+            };
+            path.appendBezierPathWithRect(NSRect::new(
+                NSPoint::new(bubble.origin.x + left, bubble.origin.y + bottom),
+                NSSize::new(right - left, top - bottom),
+            ));
+        }
+        path
+    };
+    (path(outside), path(inside))
 }
 
 // Tests: run with `cargo test`. Not included in the finished app.
@@ -258,6 +404,19 @@ mod tests {
         let right = place(SIZE, Point { x: 904.0, y: 300.0 }, SCREEN);
         assert_eq!(right.origin.x, 800.0);
         assert_eq!(right.tail.x, 152.0);
+    }
+
+    #[test]
+    fn lands_on_whole_points_so_the_edges_stay_crisp() {
+        // The pet is part-way between points, and the bubble is an odd width.
+        let place = place(
+            NSSize::new(201.0, 36.0),
+            Point { x: 31.3, y: 300.7 },
+            SCREEN,
+        );
+        assert_eq!(place.origin.x.fract(), 0.0);
+        assert_eq!(place.origin.y.fract(), 0.0);
+        assert_eq!(place.tail.x.fract(), 0.0);
     }
 
     #[test]
