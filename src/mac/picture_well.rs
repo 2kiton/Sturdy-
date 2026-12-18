@@ -10,18 +10,19 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSDragOperation, NSDraggingDestination, NSDraggingInfo,
-    NSPasteboardTypeFileURL, NSView,
+    NSBezierPath, NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSPasteboardTypeFileURL,
+    NSView,
 };
 use objc2_foundation::{NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSURL};
 
 use crate::mac::pet_image::{FILE_TYPES, PetPicture};
+use crate::mac::theme::Colour;
 
 /// The box's width and height, in points.
-pub const WELL_SIZE: f64 = 64.0;
+pub const WELL_SIZE: f64 = 72.0;
 /// Space between the box's edge and the picture.
-const INSET: f64 = 6.0;
-const CORNER_RADIUS: f64 = 8.0;
+const INSET: f64 = 8.0;
+const CORNER_RADIUS: f64 = 14.0;
 
 pub struct WellState {
     picture: RefCell<PetPicture>,
@@ -48,13 +49,14 @@ define_class!(
                 CORNER_RADIUS,
                 CORNER_RADIUS,
             );
-            NSColor::controlBackgroundColor().setFill();
+            Colour::Surface2.ns().setFill();
             shape.fill();
+            // Outlined in green while a picture is dragged over it.
             if self.ivars().highlighted.get() {
-                NSColor::controlAccentColor().setStroke();
+                Colour::Moss.ns().setStroke();
                 shape.setLineWidth(2.0);
             } else {
-                NSColor::separatorColor().setStroke();
+                Colour::Line.ns().setStroke();
             }
             shape.stroke();
             // Shown the way the picture faces, unflipped.

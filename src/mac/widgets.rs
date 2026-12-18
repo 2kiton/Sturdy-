@@ -1,7 +1,8 @@
 //! Controls drawn in Incline's style, which macOS doesn't have built in.
 //!
 //! - `PillButton`: a rounded button, either filled with colour (the main
-//!   one) or outlined (the others).
+//!   one) or outlined (the others). It comes in two sizes.
+//! - `Toggle`: an on/off switch, green when on.
 //! - `PhasePill`: a small tinted label such as "• FOCUS".
 //! - `ProgressBar`: a thin rounded bar that fills up.
 //!
@@ -15,7 +16,8 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibilityProgressIndicatorRole, NSAccessibilityStaticTextRole,
-    NSAttributedStringNSStringDrawing, NSBezierPath, NSButton, NSColor, NSView,
+    NSAttributedStringNSStringDrawing, NSBezierPath, NSButton, NSButtonType, NSColor,
+    NSControlStateValueOn, NSView,
 };
 use objc2_foundation::{NSAttributedString, NSNumber, NSPoint, NSRect, NSSize, NSString};
 
@@ -32,13 +34,14 @@ pub enum ButtonStyle {
     Outlined,
 }
 
-const BUTTON_HEIGHT: f64 = 36.0;
-const BUTTON_FONT_SIZE: f64 = 13.0;
-/// Space either side of the words.
-const BUTTON_PADDING: f64 = 18.0;
+/// (height, font size, space either side of the words) for each size.
+const REGULAR_BUTTON: (f64, f64, f64) = (36.0, 13.0, 18.0);
+const SMALL_BUTTON: (f64, f64, f64) = (26.0, 12.0, 12.0);
 
 pub struct ButtonIvars {
     style: Cell<ButtonStyle>,
+    /// The smaller size, for buttons inside a list such as Settings.
+    small: Cell<bool>,
     /// The narrowest it may be, so it doesn't jump as its words change.
     min_width: Cell<f64>,
 }
@@ -97,9 +100,10 @@ define_class!(
         /// How big it would like to be, for layout.
         #[unsafe(method(intrinsicContentSize))]
         fn intrinsic_content_size(&self) -> NSSize {
+            let (height, _, padding) = self.metrics();
             let words = self.styled_title(Colour::Ink).size().width;
-            let width = (words + 2.0 * BUTTON_PADDING).ceil();
-            NSSize::new(width.max(self.ivars().min_width.get()), BUTTON_HEIGHT)
+            let width = (words + 2.0 * padding).ceil();
+            NSSize::new(width.max(self.ivars().min_width.get()), height)
         }
 
         /// Draws from the top down, like most of AppKit, which makes centring
@@ -107,6 +111,19 @@ define_class!(
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
+        }
+
+        // The ring shown around it when it is reached with the Tab key
+        // (if "Keyboard navigation" is on in System Settings) follows the
+        // pill shape.
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            pill(self.bounds().size, 0.0).fill();
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            self.bounds()
         }
     }
 );
@@ -124,6 +141,7 @@ impl PillButton {
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(ButtonIvars {
             style: Cell::new(style),
+            small: Cell::new(false),
             min_width: Cell::new(0.0),
         });
         // SAFETY: this is NSButton's normal way to be created.
@@ -160,13 +178,115 @@ impl PillButton {
         self.invalidateIntrinsicContentSize();
     }
 
+    /// Switches to the smaller size.
+    pub fn make_small(&self) {
+        self.ivars().small.set(true);
+        self.invalidateIntrinsicContentSize();
+    }
+
+    /// (height, font size, space either side of the words).
+    fn metrics(&self) -> (f64, f64, f64) {
+        if self.ivars().small.get() {
+            SMALL_BUTTON
+        } else {
+            REGULAR_BUTTON
+        }
+    }
+
     fn styled_title(&self, colour: Colour) -> Retained<NSAttributedString> {
         theme::styled(
             &self.title().to_string(),
-            &theme::font(Typeface::Text, BUTTON_FONT_SIZE, theme::SEMIBOLD),
+            &theme::font(Typeface::Text, self.metrics().1, theme::SEMIBOLD),
             &colour.ns(),
             0.0,
         )
+    }
+}
+
+// ----- On/off switch -----
+
+const TOGGLE_WIDTH: f64 = 34.0;
+const TOGGLE_HEIGHT: f64 = 20.0;
+/// Space between the round knob and the edge of the track.
+const KNOB_GAP: f64 = 2.0;
+
+define_class!(
+    /// An on/off switch: a green track with the knob on the right when on,
+    /// a grey one with the knob on the left when off.
+    ///
+    /// Underneath it is a normal macOS tick box (a button of the "switch"
+    /// type), so clicking, the space bar and VoiceOver work as usual. Its
+    /// title isn't drawn, but VoiceOver reads it out, so give it one.
+    // SAFETY: NSButton allows subclasses, and this one has no custom clean-up
+    // code.
+    #[unsafe(super(NSButton))]
+    #[thread_kind = MainThreadOnly]
+    pub struct Toggle;
+
+    impl Toggle {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let size = self.bounds().size;
+            let on = self.state() == NSControlStateValueOn;
+
+            let track = pill(size, 0.0);
+            // Faint rather than a paler grey, so the switch can still be made
+            // out when it is off.
+            if on { Colour::Moss } else { Colour::Faint }.ns().setFill();
+            track.fill();
+            if self.isHighlighted() {
+                NSColor::colorWithWhite_alpha(0.0, 0.15).setFill();
+                track.fill();
+            }
+
+            let knob_size = size.height - 2.0 * KNOB_GAP;
+            let x = if on { size.width - KNOB_GAP - knob_size } else { KNOB_GAP };
+            let knob = NSRect::new(NSPoint::new(x, KNOB_GAP), NSSize::new(knob_size, knob_size));
+            NSColor::whiteColor().setFill();
+            NSBezierPath::bezierPathWithOvalInRect(knob).fill();
+        }
+
+        #[unsafe(method(intrinsicContentSize))]
+        fn intrinsic_content_size(&self) -> NSSize {
+            NSSize::new(TOGGLE_WIDTH, TOGGLE_HEIGHT)
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            pill(self.bounds().size, 0.0).fill();
+        }
+
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            self.bounds()
+        }
+    }
+);
+
+impl Toggle {
+    /// Creates a switch that calls `action` on `target` when flipped.
+    /// `title` is what VoiceOver calls it.
+    ///
+    /// SAFETY: `target` must have a method for `action`.
+    pub unsafe fn new(
+        title: &str,
+        action: Sel,
+        target: &AnyObject,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: this is NSButton's normal way to be created.
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        // A button that stays on or off when clicked, like a tick box.
+        this.setButtonType(NSButtonType::Switch);
+        this.setTitle(&NSString::from_str(title));
+        this.setBordered(false);
+        // SAFETY: the caller promises `target` has the method.
+        unsafe {
+            this.setTarget(Some(target));
+            this.setAction(Some(action));
+        }
+        this
     }
 }
 

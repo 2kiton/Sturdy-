@@ -182,6 +182,7 @@ static MONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
 
 /// Font weights, as numbers like in CSS: 400 is regular, 700 is bold.
 /// Any number from 100 to 900 works.
+pub const REGULAR: f64 = 400.0;
 pub const MEDIUM: f64 = 500.0;
 pub const SEMIBOLD: f64 = 600.0;
 pub const BOLD: f64 = 700.0;

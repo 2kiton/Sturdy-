@@ -44,7 +44,7 @@ On a Mac with Apple chips, the finished app measured:
 
 | | |
 | --- | --- |
-| Size | 2.2 MB: 1.5 MB of fonts and 0.6 MB of icon |
+| Size | 2.6 MB: 1.5 MB of fonts and 0.6 MB of icon |
 | Memory (as shown in Activity Monitor) | 28 MB |
 | CPU while the pet is out | about 2% |
 | CPU while the timer runs with the pet hidden | about 1% |

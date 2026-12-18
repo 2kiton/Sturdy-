@@ -9,6 +9,7 @@
 pub mod app;
 mod app_picker;
 mod app_watch;
+mod cards;
 mod clock;
 mod files;
 mod labels;
