@@ -8,6 +8,23 @@ no network access.
 bar, the pet wanders the screen and closes distracting apps, and everything
 can be changed in Settings. The roadmap below shows what is finished.
 
+## Download
+
+Get `Sturdy-plus-<version>.dmg` from the
+[Releases page](https://github.com/2kiton/Sturdy-/releases). It runs on
+macOS 14 or later, on Macs with Apple or Intel chips.
+
+1. Open the .dmg and drag **Sturdy+** onto the **Applications** shortcut.
+2. Open Sturdy+ from Applications. macOS says it can't check the app for
+   malicious software and won't open it. Click **Done** (or **OK**).
+3. Open **System Settings > Privacy & Security** and scroll down to the
+   message about Sturdy+. Click **Open Anyway**, click **Open Anyway** again
+   in the box that appears, then confirm with your password or Touch ID.
+
+The message stays in Settings for about an hour. If it isn't there, try to
+open the app again and it comes back. You only need to do this once. It happens because the app is free and
+isn't notarised by Apple, which needs a paid Apple Developer account.
+
 ## Running it
 
 You need macOS 14 or later, [Rust](https://rustup.rs) and Apple's command line
@@ -35,16 +52,25 @@ scripts/bundle.sh
 This makes `target/Sturdy+.app`, a normal Mac app with an icon. Double-click
 it, or drag it into your Applications folder to keep it.
 
-It runs on Macs with Apple chips only. It is signed without an Apple
-Developer account and isn't checked by Apple ("notarised"). That's fine on
-the Mac that built it, but if a copy is downloaded onto another Mac, macOS
-blocks it until it is allowed in System Settings > Privacy & Security.
+It runs on Macs with Apple or Intel chips: the script builds the program for
+both and joins them into one. The first run adds Rust's Intel target, a
+one-off download.
+
+It is signed without an Apple Developer account and isn't checked by Apple
+("notarised"). That's fine on the Mac that built it, but a copy downloaded
+onto another Mac is blocked until it is allowed; see [Download](#download).
+
+To pack it into a .dmg for sharing:
+
+```bash
+scripts/make_dmg.sh    # makes target/Sturdy-plus-<version>.dmg
+```
 
 On a Mac with Apple chips, the finished app measured:
 
 | | |
 | --- | --- |
-| Size | 2.6 MB: 1.5 MB of fonts and 0.6 MB of icon |
+| Size | 4.7 MB, or a 2.9 MB download as a .dmg. The program is in it twice, once for each kind of chip, and each copy holds 1.5 MB of fonts. |
 | Memory (as shown in Activity Monitor) | 28 MB |
 | CPU while the pet is out | about 2% |
 | CPU while the timer runs with the pet hidden | about 1% |
@@ -52,6 +78,27 @@ On a Mac with Apple chips, the finished app measured:
 
 The app icon is drawn by `scripts/make_icon.py`, from the default pet
 picture in `assets/pet.png`.
+
+### Publishing a release
+
+GitHub builds and publishes the .dmg by itself
+(`.github/workflows/release.yml`):
+
+1. Change `version` in `Cargo.toml`, for example to `0.2.0`, and run
+   `cargo build` so `Cargo.lock` picks up the new number. Commit both.
+2. Tag the commit with the same version and push the tag:
+
+   ```bash
+   git tag v0.2.0
+   git push origin main v0.2.0
+   ```
+
+3. Watch it in the repo's **Actions** tab. After about five minutes the
+   .dmg is on the Releases page.
+
+If the tag and `Cargo.toml` disagree, the build stops without publishing
+anything. People can only download from the Releases page if the repo is
+public.
 
 ## Look
 
@@ -150,7 +197,9 @@ src/
              macOS
 assets/      The default pet picture, the app icon, the fonts and the app's
              Info.plist
-scripts/     bundle.sh builds the app; make_icon.py draws the icon
+scripts/     bundle.sh builds the app, make_dmg.sh packs it into a .dmg,
+             make_icon.py draws the icon
+.github/     release.yml publishes a .dmg when a version tag is pushed
 ```
 
 ## Roadmap
@@ -166,4 +215,4 @@ scripts/     bundle.sh builds the app; make_icon.py draws the icon
 - [x] Settings window
 - [x] Custom pet images
 - [x] App bundle
-- [ ] Downloadable release
+- [x] Downloadable release

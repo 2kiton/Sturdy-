@@ -1,0 +1,66 @@
+# Publishes a downloadable .dmg to the repo's Releases page whenever a version
+# tag such as v0.1.0 is pushed:
+#
+#     git tag v0.1.0
+#     git push origin v0.1.0
+#
+# The tag must match the version in Cargo.toml, so the app, the .dmg and the
+# release all carry the same number. Progress shows in the repo's Actions tab.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Allows the job to create the release and upload the .dmg to it. Nothing
+# else in the repo can be changed.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # A Mac with an Apple chip, provided free by GitHub.
+    runs-on: macos-15
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          VERSION=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+          if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $VERSION. Make them match."
+            exit 1
+          fi
+
+      # Rust is already installed on GitHub's Macs. Bring it up to date and
+      # add both chip targets (bundle.sh would add them too, but doing it here
+      # keeps the build step's log tidy).
+      - name: Set up Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      # --locked uses exactly the library versions in Cargo.lock.
+      - name: Run the tests
+        run: cargo test --locked
+
+      - name: Build the app
+        run: scripts/bundle.sh
+
+      - name: Make the .dmg
+        run: scripts/make_dmg.sh
+
+      # `gh` (GitHub's command line tool) is already installed on the runner.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" target/Sturdy-plus-*.dmg \
+            --title "Sturdy+ ${GITHUB_REF_NAME#v}" \
+            --generate-notes \
+            --notes "Download **Sturdy-plus-${GITHUB_REF_NAME#v}.dmg** below. It runs on macOS 14 or later, on Apple and Intel Macs.
+
+          The app isn't notarised by Apple, so macOS blocks it the first time. To open it: try to open it once, then go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. See the README for details."

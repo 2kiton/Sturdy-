@@ -14,12 +14,15 @@
 #     Resources/AppIcon.icns
 #     Resources/Fonts/    the licences of the fonts built into the program
 #
+# The program is "universal": it holds one copy built for Apple chips and one
+# for Intel chips, and macOS picks the right one. That needs Rust's Intel
+# target, which the script adds if it's missing.
+#
 # It is signed "ad hoc", which needs no Apple Developer account. Macs with
 # Apple chips only run signed programs, and this lets macOS check the app
 # hasn't been changed since it was built. It isn't checked by Apple
 # ("notarised"), so a copy downloaded onto another Mac is blocked until it
-# is allowed by hand; see the README. The app only runs on Macs with Apple
-# chips, like the Mac that built it.
+# is allowed by hand; see the README.
 
 # Stop at the first command that fails, instead of carrying on.
 set -euo pipefail
@@ -42,13 +45,37 @@ if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
     exit 1
 fi
 
-echo "Building Sturdy+ $VERSION..."
-cargo build --release
+# The two kinds of Mac chip, in Rust's names.
+ARM=aarch64-apple-darwin # Apple chips (M1 and later)
+INTEL=x86_64-apple-darwin
+
+# Rust only comes with the parts for the chip it was installed on. Add the
+# missing one (a one-off download of about 30 MB). That needs rustup, the
+# installer from rustup.rs; Rust from Homebrew can't add targets.
+if ! command -v rustup > /dev/null; then
+    echo "Building for both chips needs Rust installed with rustup (https://rustup.rs)." >&2
+    exit 1
+fi
+INSTALLED=$(rustup target list --installed)
+for TARGET in "$ARM" "$INTEL"; do
+    if ! grep -qx "$TARGET" <<< "$INSTALLED"; then
+        echo "Adding Rust's $TARGET target..."
+        rustup target add "$TARGET"
+    fi
+done
+
+echo "Building Sturdy+ $VERSION for Apple and Intel chips..."
+cargo build --release --target "$ARM"
+cargo build --release --target "$INTEL"
 
 # Start from an empty app folder, so no old files are left inside.
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/sturdy-plus "$APP/Contents/MacOS/sturdy-plus"
+# `lipo` joins the two programs into one universal program.
+lipo -create \
+    "target/$ARM/release/sturdy-plus" \
+    "target/$INTEL/release/sturdy-plus" \
+    -output "$APP/Contents/MacOS/sturdy-plus"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # The fonts themselves are inside the program, but their licence (the SIL
 # Open Font License) asks for a copy of it to go along with them.
