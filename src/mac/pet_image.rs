@@ -1,4 +1,4 @@
-//! The pet's picture: the built-in goose, or one the user chose.
+//! The pet's picture: the built-in default, or one the user chose.
 //!
 //! This file loads pictures, checks and copies new ones into the app's
 //! folder, and draws them. `pet_panel.rs` uses it to draw the pet, and
@@ -30,7 +30,7 @@ pub const FILE_TYPES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 const MAX_FILE_SIZE: u64 = 20 * 1024 * 1024;
 
 /// Pictures this many pixels across or fewer count as pixel art: they are
-/// enlarged with sharp square pixels, like the goose, instead of smoothly.
+/// enlarged with sharp square pixels instead of smoothly.
 const PIXEL_ART_SIZE: isize = 128;
 
 /// The start of the name of every picture copied into the app's folder.
@@ -42,7 +42,7 @@ const SHORTEST_FRAME_TIME: f64 = 0.02;
 const DEFAULT_FRAME_TIME: f64 = 0.1;
 
 /// The default pet. The picture is stored inside the app itself.
-static GOOSE: &[u8] = include_bytes!("../../assets/goose.png");
+static DEFAULT_PET: &[u8] = include_bytes!("../../assets/pet.png");
 
 /// A picture ready to draw.
 pub struct PetPicture {
@@ -57,16 +57,19 @@ pub struct PetPicture {
     pub faces: Facing,
 }
 
-impl PetPicture {
-    pub fn goose() -> Self {
-        Self::from_bytes(GOOSE, Facing::Left).expect("the goose is a valid PNG")
+/// The built-in pet, which faces left.
+impl Default for PetPicture {
+    fn default() -> Self {
+        Self::from_bytes(DEFAULT_PET, Facing::Left).expect("the default pet is a valid PNG")
     }
+}
 
+impl PetPicture {
     /// The picture the settings ask for. If it can't be loaded, for example
-    /// because the file was deleted, this says why and uses the goose.
+    /// because the file was deleted, this says why and uses the default pet.
     pub fn load(settings: &Settings) -> Self {
         let Some(name) = &settings.pet_picture else {
-            return Self::goose();
+            return Self::default();
         };
         // Only a plain file name is accepted, never a path to another folder,
         // in case the settings file was edited by hand.
@@ -76,8 +79,8 @@ impl PetPicture {
             .and_then(|folder| fs::read(folder.join(name)).ok())
             .and_then(|bytes| Self::from_bytes(&bytes, settings.pet_faces));
         picture.unwrap_or_else(|| {
-            eprintln!("Couldn't load the pet picture {name:?}, so using the goose.");
-            Self::goose()
+            eprintln!("Couldn't load the pet picture {name:?}, so using the default pet.");
+            Self::default()
         })
     }
 
@@ -352,11 +355,11 @@ mod tests {
     }
 
     #[test]
-    fn the_goose_is_still_pixel_art_facing_left() {
-        let goose = PetPicture::goose();
-        assert!(goose.pixel_art);
-        assert!(goose.frame_interval().is_none());
-        assert_eq!(goose.faces, Facing::Left);
+    fn the_default_pet_is_a_smooth_still_picture_facing_left() {
+        let pet = PetPicture::default();
+        assert!(!pet.pixel_art);
+        assert!(pet.frame_interval().is_none());
+        assert_eq!(pet.faces, Facing::Left);
     }
 
     #[test]

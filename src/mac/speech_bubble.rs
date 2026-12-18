@@ -149,7 +149,7 @@ fn place(size: NSSize, pet: Point, area: Area) -> Place {
     }
 }
 
-/// The dark colour used for the border and words. Matches the goose's outline.
+/// The dark colour used for the border and words: a soft near-black.
 fn ink() -> Retained<NSColor> {
     NSColor::colorWithSRGBRed_green_blue_alpha(0.17, 0.16, 0.2, 1.0)
 }

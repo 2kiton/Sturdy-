@@ -139,7 +139,7 @@ define_class!(
 impl PetView {
     fn new(on_mouse: Box<dyn Fn(MouseAction)>, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(PetViewState {
-            picture: RefCell::new(PetPicture::goose()),
+            picture: RefCell::new(PetPicture::default()),
             facing: Cell::new(Facing::Left),
             on_mouse,
             animation: RefCell::new(None),

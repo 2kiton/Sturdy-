@@ -45,10 +45,10 @@ pub struct Settings {
     /// The apps the pet closes. Anything not listed is left alone.
     pub hostile_apps: Vec<HostileApp>,
     /// The user's own pet picture: the name of its copy in the app's folder.
-    /// `None` means the goose.
+    /// `None` means the built-in pet.
     pub pet_picture: Option<String>,
     /// Which way that picture faces, so it can be flipped to face where the
-    /// pet walks. The goose faces left.
+    /// pet walks. The built-in pet faces left.
     pub pet_faces: Facing,
 }
 

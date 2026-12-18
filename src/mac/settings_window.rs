@@ -162,9 +162,9 @@ define_class!(
             }
         }
 
-        /// Goes back to the goose, facing the way it was drawn.
-        #[unsafe(method(useGoose:))]
-        fn use_goose(&self, _sender: Option<&AnyObject>) {
+        /// Goes back to the built-in pet, facing the way it was drawn.
+        #[unsafe(method(useDefault:))]
+        fn use_default(&self, _sender: Option<&AnyObject>) {
             self.change(|settings| {
                 settings.pet_picture = None;
                 settings.pet_faces = Facing::Left;
@@ -331,7 +331,7 @@ impl SettingsWindow {
                 this.use_picture(path);
             }
         };
-        let picture_well = PictureWell::new(PetPicture::goose(), on_drop, mtm);
+        let picture_well = PictureWell::new(PetPicture::default(), on_drop, mtm);
         fixed_width(&picture_well, WELL_SIZE);
         picture_well
             .heightAnchor()
@@ -340,7 +340,7 @@ impl SettingsWindow {
         let picture_buttons = column(
             &[
                 as_view(&button("Choose…", sel!(choosePicture:), target, mtm)),
-                as_view(&button("Use Goose", sel!(useGoose:), target, mtm)),
+                as_view(&button("Use Default", sel!(useDefault:), target, mtm)),
             ],
             4.0,
             mtm,

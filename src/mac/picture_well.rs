@@ -148,7 +148,7 @@ impl PictureWell {
 fn dragged_picture(drag: &ProtocolObject<dyn NSDraggingInfo>) -> Option<PathBuf> {
     // SAFETY: a constant provided by macOS.
     let file_type = unsafe { NSPasteboardTypeFileURL };
-    // Finder gives the file as a link such as "file:///Users/…/goose.gif".
+    // Finder gives the file as a link such as "file:///Users/…/cat.gif".
     let link = drag.draggingPasteboard().stringForType(file_type)?;
     let path = PathBuf::from(NSURL::URLWithString(&link)?.path()?.to_string());
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();

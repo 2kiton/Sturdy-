@@ -50,8 +50,8 @@ On a Mac with Apple chips, the finished app measured:
 | CPU while the timer runs with the pet hidden | about 1% |
 | CPU while paused with the pet hidden | 0% |
 
-The app icon is drawn by `scripts/make_icon.py`, from the same goose as
-`scripts/draw_goose.py`.
+The app icon is drawn by `scripts/make_icon.py`, using the pixel-art goose
+in `scripts/draw_goose.py`.
 
 ## Settings
 
@@ -85,11 +85,11 @@ GIFs play.
 - Pictures are fitted into the pet's square without stretching. One with a
   see-through background looks best; backgrounds aren't removed.
 - Small pictures (128 pixels across or fewer) are enlarged with sharp
-  pixels, like the goose. Larger ones are smoothed.
+  pixels, which suits pixel art. Larger ones are smoothed.
 - Set **Picture faces** to the way your picture faces, so the pet looks
   where it walks.
 - The picture is copied into the app's folder, so the original can be moved
-  or deleted. **Use Goose** brings the goose back.
+  or deleted. **Use Default** brings the built-in pet back.
 
 ### Distracting apps
 
@@ -134,8 +134,8 @@ src/
   mac/       Windows, menu bar, the pet on screen, and anything that talks to
              macOS
 assets/      The default pet picture, the app icon and the app's Info.plist
-scripts/     bundle.sh builds the app; draw_goose.py and make_icon.py draw
-             the goose and the icon
+scripts/     bundle.sh builds the app; make_icon.py draws the icon, using the
+             goose in draw_goose.py
 ```
 
 ## Roadmap
