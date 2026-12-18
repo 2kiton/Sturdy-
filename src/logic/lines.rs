@@ -9,13 +9,13 @@ use fastrand::Rng;
 use crate::logic::timer::{Phase, PhaseEnded};
 
 /// Said just before charging at a distracting app.
-pub const CHASE: &str = "LOCK IN";
+pub const CHASE: &str = "LOCK TF IN!!!";
 
 /// Said after closing a distracting app.
-pub const CAUGHT: &str = "Not on my watch.";
+pub const CAUGHT: &str = "U don't need that anyways";
 
 /// Said when held for a moment.
-pub const HELD: &str = "Let me down!";
+pub const HELD: &str = "Put me down!";
 
 /// What the user is doing, which decides what the pet says when idle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,28 +29,29 @@ pub enum Mood {
 }
 
 const WAITING: &[&str] = &[
-    "That timer won't start itself.",
-    "So... are we working or what?",
-    "I've seen glaciers start faster.",
-    "Any day now.",
-    "I cleared my whole schedule for this.",
+    "Whenever you are ready bro...",
+    "Enough doomscrolling, get to studying!",
+    "Still waiting on you.",
+    "Lowkey getting tired now.",
+    "How much longer now... My deltarune.",
+    "So, do you come here often?",
 ];
 
 pub(super) const WORKING: &[&str] = &[
-    "I'm watching you.",
-    "That better be work.",
-    "Less staring at me, more typing.",
-    "Your deadline says hi.",
-    "You blinked. That was your break.",
-    "Don't even think about Discord.",
+    "Keep up.",
+    "Working hard or hardly working, you tell me.",
+    "Almost there, kinda.",
+    "Wanna hop on? Nah don't even think about it",
+    "Don't even blink, shi might turn into a nap",
+    "Ain't nobody dming u anyways, maybe.",
 ];
 
 const RESTING: &[&str] = &[
-    "Stand up. Your spine called.",
-    "Go and drink some water.",
-    "Look at something far away. Not me.",
-    "Enjoy it while it lasts.",
-    "I'm counting the seconds.",
+    "Go lax it, for now...",
+    "Stay hydrated, its pretty good for you I'd say",
+    "Go enjoy your freedom while it lasts.",
+    "You not getting paid overtime here, go lax it.",
+    "Cheeky rest no?",
 ];
 
 /// Picks a random idle line to suit the mood. Never repeats `previous`, the
@@ -73,9 +74,9 @@ pub fn idle(mood: Mood, previous: Option<&str>, rng: &mut Rng) -> &'static str {
 /// The announcement when a phase ends.
 pub fn phase_end(ended: PhaseEnded) -> &'static str {
     match ended.next {
-        Phase::Focus => "Break's over. Back to work!",
-        Phase::ShortBreak => "Break time. You may look away.",
-        Phase::LongBreak => "Long break! You earned it. Barely.",
+        Phase::Focus => "Put the dumplings down, lock in now.",
+        Phase::ShortBreak => "Time for a break, you deserve it.",
+        Phase::LongBreak => "Looonger break. Shi had me tired as well.",
     }
 }
 
