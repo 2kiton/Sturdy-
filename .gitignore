@@ -7,5 +7,8 @@
 # Python's cache, made when one script imports another.
 __pycache__/
 
+# Notes for Claude Code sessions. Kept on this Mac only.
+CLAUDE.md
+
 # Cargo.lock is deliberately NOT ignored: committing it means everyone
 # builds the app with exactly the same library versions.
