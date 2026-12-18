@@ -44,14 +44,14 @@ On a Mac with Apple chips, the finished app measured:
 
 | | |
 | --- | --- |
-| Size | 640 KB |
+| Size | 1.1 MB, half of it the icon |
 | Memory (as shown in Activity Monitor) | 23 MB |
 | CPU while the pet is out | about 2% |
 | CPU while the timer runs with the pet hidden | about 1% |
 | CPU while paused with the pet hidden | 0% |
 
-The app icon is drawn by `scripts/make_icon.py`, using the pixel-art goose
-in `scripts/draw_goose.py`.
+The app icon is drawn by `scripts/make_icon.py`, from the default pet
+picture in `assets/pet.png`.
 
 ## Settings
 
@@ -134,8 +134,7 @@ src/
   mac/       Windows, menu bar, the pet on screen, and anything that talks to
              macOS
 assets/      The default pet picture, the app icon and the app's Info.plist
-scripts/     bundle.sh builds the app; make_icon.py draws the icon, using the
-             goose in draw_goose.py
+scripts/     bundle.sh builds the app; make_icon.py draws the icon
 ```
 
 ## Roadmap
